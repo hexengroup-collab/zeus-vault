@@ -1,7 +1,7 @@
 import type { Db } from '../db/sqlite'
-import type { ApiKeyListItem } from '../../shared/types'
+import type { ApiKeyListItem, ApiKeyOptions } from '../../shared/types'
 import { AppError, assertFound } from '../lib/errors'
-import { randomHex, sha256Hex, safeEqual } from '../lib/crypto'
+import { randomHex, sha256Hex } from '../lib/crypto'
 import type { AuditService, Actor } from './audit'
 
 export interface GeneratedApiKey {
@@ -11,6 +11,17 @@ export interface GeneratedApiKey {
   label: string
   createdAt: string
 }
+
+/** Who an API key acts for, and what the key itself allows. */
+export interface ApiKeyPrincipal {
+  keyId: string
+  userId: string
+  username: string
+  scope: 'read' | 'write'
+  allowSecrets: boolean
+}
+
+const MAX_KEYS_PER_USER = 25
 
 export class ApiKeysService {
   constructor(
@@ -26,20 +37,30 @@ export class ApiKeysService {
       createdAt: String(r.created_at),
       lastUsedAt: (r.last_used_at as string) ?? null,
       ownerUsername: String(r.owner_username ?? ''),
+      scope: r.scope === 'read' ? 'read' : 'write',
+      allowSecrets: Number(r.allow_secrets) === 1,
+      expiresAt: (r.expires_at as string) ?? null,
     }
   }
 
-  generate(label: string | null | undefined, actor: Actor): GeneratedApiKey {
+  generate(options: ApiKeyOptions, actor: Actor): GeneratedApiKey {
     const userId = actor.id
     if (!userId) throw new AppError('UNAUTHENTICATED', 'Authentication required.')
+    const active = this.db.value<number>('SELECT COUNT(*) FROM api_keys WHERE owner_user_id = ? AND revoked_at IS NULL', [userId]) ?? 0
+    if (active >= MAX_KEYS_PER_USER) throw new AppError('VALIDATION', 'Too many active API keys. Revoke one you no longer use first.')
+    const scope = options.scope === 'read' ? 'read' : 'write'
+    const allowSecrets = options.allowSecrets === true
+    const days = options.expiresInDays
+    if (days != null && !(Number.isInteger(days) && days >= 1 && days <= 3650)) throw new AppError('VALIDATION', 'The expiry must be between 1 and 3650 days.')
+    const expiresAt = days ? new Date(Date.now() + days * 86_400_000).toISOString() : null
     const key = `zv_${randomHex(24)}`
     const id = crypto.randomUUID()
     const now = new Date().toISOString()
-    const cleanLabel = (label ?? '').trim().slice(0, 80)
-    this.db.run('INSERT INTO api_keys(id, key_hash, hint, label, owner_user_id, owner_username, created_at) VALUES (?,?,?,?,?,?,?)', [
-      id, sha256Hex(key), key.slice(-4), cleanLabel, userId, actor.username, now,
+    const cleanLabel = String(options.label ?? '').trim().slice(0, 80)
+    this.db.run('INSERT INTO api_keys(id, key_hash, hint, label, owner_user_id, owner_username, created_at, scope, allow_secrets, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)', [
+      id, sha256Hex(key), key.slice(-4), cleanLabel, userId, actor.username, now, scope, allowSecrets ? 1 : 0, expiresAt,
     ])
-    this.audit.record(actor, { eventType: 'APIKEY_CREATED', targetType: 'system', targetId: id, targetLabel: `API key ${key.slice(0, 8)}…${key.slice(-4)}`, detail: cleanLabel || 'unnamed key' })
+    this.audit.record(actor, { eventType: 'APIKEY_CREATED', targetType: 'system', targetId: id, targetLabel: `API key ${key.slice(0, 8)}…${key.slice(-4)}`, detail: `${cleanLabel || 'unnamed key'} (${scope === 'read' ? 'read only' : 'read and write'}${allowSecrets ? ', passwords' : ''}${expiresAt ? `, expires ${expiresAt.slice(0, 10)}` : ''})` })
     return { id, key, hint: key.slice(-4), label: cleanLabel, createdAt: now }
   }
 
@@ -68,18 +89,22 @@ export class ApiKeysService {
     this.audit.record(actor, { eventType: 'APIKEY_REVOKED', targetType: 'system', targetId: id, targetLabel: `API key ${String(row.hint)}`, detail: 'Key revoked' })
   }
 
-  verify(plain: string): { userId: string; username: string } | null {
-    if (!plain) return null
-    const hash = sha256Hex(plain)
-    const rows = this.db.all<Record<string, unknown>>(
-      'SELECT id, key_hash, owner_user_id, owner_username FROM api_keys WHERE revoked_at IS NULL',
-    )
-    for (const r of rows) {
-      if (safeEqual(String(r.key_hash), hash)) {
-        this.db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [new Date().toISOString(), String(r.id)])
-        return { userId: String(r.owner_user_id), username: String(r.owner_username) }
-      }
+  verify(plain: string): ApiKeyPrincipal | null {
+    if (!/^zv_[0-9a-f]{48}$/.test(plain)) return null
+    // Looking up the hash of a random 192-bit key gives nothing away through timing.
+    const row = this.db.get<Record<string, unknown>>('SELECT * FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL', [sha256Hex(plain)])
+    if (!row) return null
+    const now = Date.now()
+    if (row.expires_at && !(Date.parse(String(row.expires_at)) > now)) return null
+    if (!row.last_used_at || now - Date.parse(String(row.last_used_at)) > 60_000) {
+      this.db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [new Date(now).toISOString(), String(row.id)])
     }
-    return null
+    return {
+      keyId: String(row.id),
+      userId: String(row.owner_user_id),
+      username: String(row.owner_username),
+      scope: row.scope === 'read' ? 'read' : 'write',
+      allowSecrets: Number(row.allow_secrets) === 1,
+    }
   }
 }

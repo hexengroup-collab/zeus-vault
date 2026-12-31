@@ -101,11 +101,15 @@ export interface ZeusApi {
     search: (payload: { dataUrl: string; view?: string; categoryId?: string; country?: string; text?: string; minScore?: number; kinds?: ('avatar' | 'gallery' | 'attachment')[] }) => Promise<ApiResult<{ query: string; faceDetected: boolean; matches: import('./types').PhotoMatch[] }>>
     recheck: (profileId: string) => Promise<ApiResult<{ phash: string; faceDetected: boolean }>>
     profile: (profileId: string) => Promise<ApiResult<{ kind: string; status: string; faceDetected: boolean; phash: string | null }[]>>
-    matchFace: (payload: { cropDataUrl?: string; geom?: number[]; desc?: number[]; quality?: number } | string) => Promise<ApiResult<{ profileId: string; score: number; distance: number | null; phashSim: number; faceSim: number | null; name: string; code: string; avatar: string | null }[]>>
-    saveDesc: (payload: { profileId: string; desc: number[]; kind?: 'avatar' | 'gallery' | 'attachment' }) => Promise<ApiResult<null>>
+    matchFace: (payload: { cropDataUrl?: string; geom?: number[]; desc?: number[] } | string) => Promise<ApiResult<{ profileId: string; score: number; distance: number | null; phashSim: number; faceSim: number | null; name: string; code: string; avatar: string | null }[]>>
+    saveDesc: (payload: { profileId: string; desc: number[]; kind?: 'avatar' | 'gallery' | 'attachment'; imageId?: string }) => Promise<ApiResult<null>>
     inherit: (payload: { profileId: string; sourceProfileId: string }) => Promise<ApiResult<null>>
-    saveGeom: (payload: { profileId: string; geom: number[]; kind?: 'avatar' | 'gallery' | 'attachment' }) => Promise<ApiResult<null>>
+    saveGeom: (payload: { profileId: string; geom: number[]; kind?: 'avatar' | 'gallery' | 'attachment'; imageId?: string }) => Promise<ApiResult<null>>
     saveFace: (payload: { profileId: string; cropDataUrl: string; geom?: number[]; desc?: number[] }) => Promise<ApiResult<{ tokenId: string }>>
+    docText: (attachmentId: string) => Promise<ApiResult<{ status: string; text: string }>>
+    idMatch: (payload: { fields: { key: import('./types').IdFieldKey; value: string }[]; desc?: number[] }) => Promise<ApiResult<import('./types').IdMatch[]>>
+    idScan: (payload: { images: string[] }) => Promise<ApiResult<import('./types').IdScanResult>>
+    idApply: (payload: import('./types').IdApplyInput) => Promise<ApiResult<import('./types').IdApplyResult>>
     docStatus: () => Promise<ApiResult<{ queued: number; processing: number; done: number; failed: number; lastError: string | null }>>
     ocrAll: () => Promise<ApiResult<{ queued: number }>>
     docSearch: (text: string) => Promise<ApiResult<{ attachmentId: string; profileId: string; name: string; snippet: string }[]>>
@@ -157,14 +161,16 @@ export interface ZeusApi {
     preview: (filePath: string) => Promise<ApiResult<ImportPreview>>
     execute: (payload: { filePath: string; mapping: Record<string, string> }) => Promise<ApiResult<ImportResult>>
     exportProfiles: (payload: { ids?: string[]; filters?: ProfileFilters; format: 'csv' | 'json' | 'xlsx' | 'pdf'; includeSensitive: boolean; targetPath?: string }) => Promise<ApiResult<{ filePath: string; count: number }>>
-    exportDossier: (payload: { id: string; includeSensitive: boolean; targetPath?: string }) => Promise<ApiResult<{ filePath: string }>>
+    exportDossier: (payload: { id: string; mode: import('./types').DossierPdfMode; includeSensitive: boolean; targetPath?: string }) => Promise<ApiResult<{ filePath: string; pages: number }>>
     showItem: (filePath: string) => Promise<ApiResult<{ ok: boolean }>>
   }
   backup: {
-    create: (payload: { mode: 'encrypted' | 'plain'; label?: string }) => Promise<ApiResult<BackupEntry>>
+    create: (payload: { label?: string }) => Promise<ApiResult<BackupEntry>>
     list: () => Promise<ApiResult<BackupEntry[]>>
     delete: (id: string) => Promise<ApiResult<void>>
     restore: (id: string) => Promise<ApiResult<{ ok: boolean; relaunch: boolean }>>
+    exportPortable: (passphrase: string) => Promise<ApiResult<{ filePath: string; size: number } | null>>
+    restorePortable: (passphrase: string) => Promise<ApiResult<{ ok: boolean; relaunch: boolean } | null>>
   }
   b2b: {
     list: (query: B2bListQuery) => Promise<ApiResult<import('./types').Paginated<B2bContact>>>
@@ -182,6 +188,8 @@ export interface ZeusApi {
     verifyAudit: () => Promise<ApiResult<{ ok: boolean; checked: number; brokenAt: string | null }>>
   }
   window: {
+    /** Scales the whole page and lays it out again, so it always fills the window. */
+    setZoom: (factor: number) => void
     minimize: () => Promise<ApiResult<{ ok: boolean }>>
     toggleMaximize: () => Promise<ApiResult<{ maximized: boolean }>>
     close: () => Promise<ApiResult<{ ok: boolean }>>
@@ -194,7 +202,7 @@ export interface ZeusApi {
     setEnabled: (enabled: boolean) => Promise<ApiResult<AppSettings>>
   }
   apikeys: {
-    generate: (label?: string) => Promise<ApiResult<import('./types').GeneratedApiKey>>
+    generate: (options?: import('./types').ApiKeyOptions) => Promise<ApiResult<import('./types').GeneratedApiKey>>
     list: () => Promise<ApiResult<import('./types').ApiKeyListItem[]>>
     revoke: (id: string) => Promise<ApiResult<void>>
   }

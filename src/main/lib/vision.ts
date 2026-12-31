@@ -31,6 +31,7 @@ export interface PhotoMatch {
   faceDetected: boolean
   label?: string
   image?: string | null
+  imageId: string | null
 }
 
 // Descriptor distance with ageitgey-tolerance semantics:
@@ -42,9 +43,25 @@ export function descriptorDistance(a: number[] | null, b: number[] | null): numb
   return Math.sqrt(s)
 }
 
-export const DESCRIPTOR_TOLERANCE = 0.5
+// Whole-image similarity: unrelated pictures score up to ~65, while resized,
+// recompressed or lightly cropped copies of a picture stay above ~75.
+export const IMAGE_MATCH_MIN = 65
+
+// Face descriptor distances, measured on this pipeline: the same face under
+// different size, light, blur and tilt stays mostly below 0.14, different
+// people start around 0.17 and average 0.23.
+export const FACE_SAME = 0.15
+export const FACE_POSSIBLE = 0.18
+
+/** 85-100 is a match, 70-85 a possible match, 0 not the same person. */
+export function faceScore(distance: number): number {
+  if (distance > FACE_POSSIBLE) return 0
+  const score = distance <= FACE_SAME ? 100 - distance * 100 : 85 - ((distance - FACE_SAME) / (FACE_POSSIBLE - FACE_SAME)) * 15
+  return Math.round(score * 10) / 10
+}
+
 // The winner must also beat the runner-up by this margin to be an identity.
-export const DESCRIPTOR_MARGIN = 0.2
+export const DESCRIPTOR_MARGIN = 0.03
 
 export function dataUrlToBuffer(dataUrl: string): Buffer {
   const m = /^data:([\w/+.-]+);base64,(.+)$/.exec(dataUrl)
@@ -158,13 +175,19 @@ function findFaceLikeRegion(rgb: Uint8Array, w: number, h: number): { x: number;
 
 export async function tokenizeImage(dataUrl: string): Promise<PhotoToken> {
   const buf = dataUrlToBuffer(dataUrl)
-  const { data: gray32, info: meta32 } = await sharp(buf)
+  // Normalize first: honour EXIF rotation and flatten transparency, so the
+  // raw buffers below always have the channel count the hashes expect.
+  const base = sharp(buf).rotate().flatten({ background: '#ffffff' })
+  const { data: gray32, info: meta32 } = await base
+    .clone()
     .resize(32, 32, { fit: 'fill' })
-    .greyscale()
+    .toColourspace('b-w')
     .raw()
     .toBuffer({ resolveWithObject: true })
-  const { data: rgb128, info: meta128 } = await sharp(buf)
+  const { data: rgb128, info: meta128 } = await base
+    .clone()
     .resize(128, 128, { fit: 'fill' })
+    .toColourspace('srgb')
     .raw()
     .toBuffer({ resolveWithObject: true })
 
@@ -196,7 +219,9 @@ export function hammingSim(a: string, b: string): number {
     const d = parseInt(a[i], 16) ^ parseInt(b[i], 16)
     for (let j = 0; j < 4; j++) if (d & (1 << j)) dist++
   }
-  return 1 - dist / (a.length * 4)
+  // bitsToHex packs two hash bits into each hex digit, so that is the divisor:
+  // dividing by four would put unrelated images at ~75% instead of ~50%.
+  return 1 - dist / (a.length * 2)
 }
 
 export function histSim(a: number[], b: number[]): number {
@@ -286,12 +311,6 @@ export function cosineSim(a: number[] | null, b: number[] | null): number | null
   if (na === 0 || nb === 0) return null
   return dot / (Math.sqrt(na) * Math.sqrt(nb))
 }
-
-export const PROFILE_DISTANCE_LIMIT = 0.8
-export const GEOMETRY_CORROBORATION = 0.55
-// Partial faces (50-60% visible) get a wider, stricter band.
-export const PARTIAL_DISTANCE_LIMIT = 0.85
-export const PARTIAL_MARGIN = 0.2
 
 export function qualityOf(lm: { x: number; y: number }[] | null): number {
   if (!lm?.length) return 0

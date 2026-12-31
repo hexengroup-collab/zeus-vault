@@ -48,8 +48,8 @@ export function MyAccount() {
       useSession.setState({ user: { ...user, fullName: updated.fullName, username: updated.username, email: updated.email } })
       setCurrentPassword('')
       toastOk('Account updated')
-    } catch (e) {
-      toastError('Update failed', e instanceof ApiFailure ? e.message : 'Unknown error')
+    } catch (err) {
+      toastError('Update failed', err instanceof ApiFailure ? err.message : 'Unknown error')
     } finally {
       setSavingProfile(false)
     }
@@ -84,8 +84,8 @@ export function MyAccount() {
       await call(zeus.account.changePassword({ currentPassword: curPw, newPassword: newPw }))
       setCurPw(''); setNewPw('')
       toastOk('Password changed', 'Other sessions were revoked; this one remains active.')
-    } catch (e) {
-      toastError('Change refused', e instanceof ApiFailure ? [e.message, ...(e.fields ?? []).map((f) => f.message)].join(' ') : 'Unknown error')
+    } catch (err) {
+      toastError('Change refused', err instanceof ApiFailure ? [err.message, ...(err.fields ?? []).map((f) => f.message)].join(' ') : 'Unknown error')
     } finally {
       setChangingPw(false)
     }

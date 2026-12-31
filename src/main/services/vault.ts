@@ -6,7 +6,9 @@ import {
   encryptBuffer,
   fingerprintHex,
   randomHex,
+  sealPortable,
 } from '../lib/crypto'
+import { cleanUpAfterEncryption, encryptInPlace, isPlainDatabase } from '../db/encryption'
 import { Db } from '../db/sqlite'
 import { migrate } from '../db/schema'
 import type { KeyFile, KeyProtection } from './keyring'
@@ -34,6 +36,8 @@ export function resolveVaultPaths(rootDataDir: string): VaultPaths {
     dbPath: path.join(dataDir, 'vault.db'),
   }
 }
+
+export const databaseKey = (master: Buffer): Buffer => deriveSubkey(master, 'zeus-vault/database-encryption/v1')
 
 export class Vault {
   readonly paths: VaultPaths
@@ -93,7 +97,20 @@ export class Vault {
     Vault.ensureDirs(paths)
     const keyFile = Vault.readKeyFile(paths)
     const master = unwrapMaster(keyFile, wrapKey)
-    const db = new Db(paths.dbPath)
+    const key = databaseKey(master)
+    cleanUpAfterEncryption(paths.dbPath)
+    // Vaults made before 1.2.0 were not encrypted as a whole. If the conversion
+    // fails (for example a full disk) the vault still opens, the Security Center
+    // reports it, and the next start tries again.
+    if (isPlainDatabase(paths.dbPath)) {
+      Vault.assertBinding(paths.dbPath, keyFile)
+      try {
+        encryptInPlace(paths.dbPath, key)
+      } catch (e) {
+        console.error('[vault] database encryption failed', e)
+      }
+    }
+    const db = new Db(paths.dbPath, isPlainDatabase(paths.dbPath) ? null : key)
     const { applied } = migrate(db)
     if (applied.includes(4)) {
       // Rewrite the file so deleted secret copies are physically gone.
@@ -118,6 +135,37 @@ export class Vault {
     return new Vault(paths, db, master, keyFile)
   }
 
+  /** Never encrypt a database that belongs to another vault: its own key could no longer open it. */
+  private static assertBinding(file: string, keyFile: KeyFile): void {
+    const db = new Db(file)
+    try {
+      const known = db.value(`SELECT 1 FROM sqlite_master WHERE name = 'application_settings'`)
+      const binding = known ? db.value<string>(`SELECT value FROM application_settings WHERE key = 'vault.binding'`) : ''
+      if (binding && binding !== `fp:${keyFile.fingerprint}`) throw new Error('Vault key does not match this database (binding mismatch).')
+    } finally {
+      db.close()
+    }
+  }
+
+  /** Encrypts safety copies that older versions left unencrypted next to the vault. */
+  encryptOldCopies(): void {
+    const keyFile = Vault.readKeyFile(this.paths)
+    for (const name of fs.readdirSync(this.paths.dataDir)) {
+      const file = path.join(this.paths.dataDir, name)
+      if (!/^vault\.db\..*\.bak$/.test(name) || !isPlainDatabase(file)) continue
+      try {
+        Vault.assertBinding(file, keyFile)
+        encryptInPlace(file, databaseKey(this.masterKey))
+      } catch (e) {
+        console.error('[vault] could not encrypt an old safety copy', e)
+      }
+    }
+  }
+
+  get databaseEncrypted(): boolean {
+    return this.db.key !== null
+  }
+
   /** Re-wraps the master key under a new wrapping key (e.g. after OS keychain reset). */
   rewrap(wrapKey: Buffer, protection: KeyProtection): void {
     const file = wrapMaster(this.masterKey, wrapKey, protection, protection === 'system' ? osReference() : null)
@@ -126,14 +174,23 @@ export class Vault {
     Vault.writeKeyFile(this.paths, file)
   }
 
-  createEncryptedSnapshot(): Buffer {
+  private snapshot(): Buffer {
     const snapshotPath = path.join(this.paths.dataDir, `snapshot-${randomHex(6)}.db`)
     this.db.exec(`VACUUM INTO '${snapshotPath.replace(/'/g, "''")}'`)
     try {
-      return encryptBuffer(fs.readFileSync(snapshotPath), this.backupKey)
+      return fs.readFileSync(snapshotPath)
     } finally {
       fs.rmSync(snapshotPath, { force: true })
     }
+  }
+
+  createEncryptedSnapshot(): Buffer {
+    return encryptBuffer(this.snapshot(), this.backupKey)
+  }
+
+  /** A backup that carries its own key, sealed by a passphrase, for use on any computer. */
+  createPortableSnapshot(passphrase: string): Buffer {
+    return sealPortable(Buffer.concat([this.masterKey, this.snapshot()]), passphrase)
   }
 
   decryptSnapshot(payload: Buffer): Buffer {

@@ -286,11 +286,12 @@ export function interpretQuery(rawText: string, opts: { currentUsername?: string
     clauses.push({ field: 'country', label: 'Country', value: bestCountry.name, confidence: 'certain' })
     residual = residual.replace(new RegExp(bestCountry.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ')
   } else {
-    const rMatch = findRegion(lower)
+    const rMatch = findRegion(text)
     if (rMatch) {
       filters.location = rMatch.name
       clauses.push({ field: 'location', label: 'Region', value: rMatch.name, confidence: 'certain' })
-      residual = residual.slice(0, Math.max(0, rMatch.index)) + ' ' + residual.slice(rMatch.index + rMatch.length)
+      const found = text.slice(rMatch.index, rMatch.index + rMatch.length).toLowerCase()
+      residual = residual.replace(new RegExp(`(^|[^a-z])${found}(?![a-z])`), '$1 ')
     } else {
       for (const [cityLower] of Object.entries(CITY_STATE_MAP)) {
         if (new RegExp(`\\b${cityLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(lower)) {

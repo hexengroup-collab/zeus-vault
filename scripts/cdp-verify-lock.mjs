@@ -1,4 +1,5 @@
 // Verifies manual lock survives a renderer refresh.
+import { jsString } from './js-string.mjs'
 import fs from 'node:fs'
 const TARGET = 'http://127.0.0.1:9222'
 const USER = process.argv[2] ?? ''
@@ -38,7 +39,7 @@ if (body.includes('SESSION SEALED')) {
   await evalIn(`location.hash = '#/unlock'`)
   await new Promise((r) => setTimeout(r, 800))
   console.log('unlock screen detected; unlocking with credential...')
-  await evalIn(`(() => { const el = document.querySelector('#unlock-password'); const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${JSON.stringify(PASS)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`)
+  await evalIn(`(() => { const el = document.querySelector('#unlock-password'); const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${jsString(PASS)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`)
   await evalIn(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.toUpperCase().includes('UNSEAL VAULT')); if (b) { b.click(); return 'clicked' } return 'missing' })()`)
   await new Promise((r) => setTimeout(r, 3500))
   body = ((await bodyText()) ?? '').toUpperCase()
@@ -46,7 +47,7 @@ if (body.includes('SESSION SEALED')) {
 if (!body.includes('OVERVIEW')) {
   await evalIn(`location.hash = '#/login'`)
   await new Promise((r) => setTimeout(r, 900))
-  const setInput = (id, value) => `(() => { const el = document.querySelector('#' + ${JSON.stringify(id)}); if (!el) return 'missing ' + ${JSON.stringify(id)}; const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`
+  const setInput = (id, value) => `(() => { const el = document.querySelector('#' + ${jsString(id)}); if (!el) return 'missing ' + ${jsString(id)}; const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${jsString(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`
   await evalIn(setInput('#username', USER))
   await evalIn(setInput('#password', PASS))
   await new Promise((r) => setTimeout(r, 300))

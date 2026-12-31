@@ -74,7 +74,7 @@ export function B2bContacts() {
   const leadCount = rows.filter((r) => r.status === 'Lead').length
   const dormantCount = rows.filter((r) => r.status === 'Dormant').length
 
-  const industryOptions = [...new Set([...DEFAULT_INDUSTRIES, ...(industries ?? [])])].sort()
+  const industryOptions = [...new Set([...DEFAULT_INDUSTRIES, ...(industries ?? [])])].toSorted()
 
   const toggleFavorite = async (c: B2bContact) => {
     try {
@@ -82,8 +82,8 @@ export function B2bContacts() {
       setSelected((s) => (s?.id === c.id ? updated : s))
       toastInfo(updated.isFavorite ? 'Marked favorite' : 'Unmarked', updated.companyName)
       reload()
-    } catch (e) {
-      toastError('Update failed', e instanceof Error ? e.message : undefined)
+    } catch (err) {
+      toastError('Update failed', err instanceof Error ? err.message : undefined)
     }
   }
 
@@ -93,8 +93,8 @@ export function B2bContacts() {
       if (!picked) return
       const result = await call(zeus.b2b.exportCsv({ ...query, targetPath: picked.filePath }))
       toastOk('B2B export complete', `${result.count} contact(s) -> ${result.filePath}`)
-    } catch (e) {
-      toastError('Export failed', e instanceof Error ? e.message : undefined)
+    } catch (err) {
+      toastError('Export failed', err instanceof Error ? err.message : undefined)
     }
   }
 
@@ -251,8 +251,8 @@ export function B2bContacts() {
             toastOk('Contact deleted', deleteTarget.companyName)
             setDeleteTarget(null)
             reload()
-          } catch (e) {
-            toastError('Delete failed', e instanceof Error ? e.message : undefined)
+          } catch (err) {
+            toastError('Delete failed', err instanceof Error ? err.message : undefined)
           }
         }}
       />
@@ -302,12 +302,12 @@ function B2bFormModal({ target, industries, onClose, onSaved }: { target: B2bCon
         toastOk('Contact created', created.b2bCode)
       }
       onSaved()
-    } catch (e) {
-      if (e instanceof ApiFailure) {
-        setErrors(e.fields ?? [])
-        toastError('Validation failed', e.message)
+    } catch (err) {
+      if (err instanceof ApiFailure) {
+        setErrors(err.fields ?? [])
+        toastError('Validation failed', err.message)
       } else {
-        toastError('Save failed', e instanceof Error ? e.message : undefined)
+        toastError('Save failed', err instanceof Error ? err.message : undefined)
       }
     } finally {
       setBusy(false)

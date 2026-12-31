@@ -1,3 +1,4 @@
+import { ScanLoader } from '@/components/ScanLoader'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Database, FolderOpen, Gauge, Palette, ShieldCheck, Users2 } from 'lucide-react'
@@ -39,7 +40,7 @@ export function SettingsPage() {
     }
   }
 
-  if (loading || !settings) return <div className="flex h-full items-center justify-center font-mono text-[10px] uppercase tracking-[0.4em] text-vault-muted">Loading configuration…</div>
+  if (loading || !settings) return <ScanLoader className="h-full" size={72} steps={['Loading configuration']} />
 
   const s = settings
   const disabled = !isAdmin
@@ -323,10 +324,12 @@ function FieldRow({ label, hint, children }: { label: string; hint?: string; chi
 function McpCard({ disabled }: { disabled: boolean }) {
   const [info, setInfo] = useState<{ enabled: boolean; running: boolean; port: number; hasToken: boolean; token: string | null; url: string } | null>(null)
   const [loading, setLoading] = useState(false)
+  const [whileLocked, setLocked] = useState(true)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
+      setLocked((await call(zeus.settings.get())).mcpKeysWhileLocked)
       const r = await call(zeus.mcp.getInfo())
       setInfo(r)
     } catch {
@@ -345,6 +348,16 @@ function McpCard({ disabled }: { disabled: boolean }) {
       await call(zeus.mcp.setEnabled(v))
       await load()
       toastOk(v ? 'MCP layer enabled' : 'MCP layer disabled')
+    } catch (e) {
+      toastError('Failed', e instanceof Error ? e.message : undefined)
+    }
+  }
+
+  const setWhileLocked = async (v: boolean) => {
+    try {
+      await call(zeus.settings.update({ mcpKeysWhileLocked: v }))
+      await load()
+      toastOk(v ? 'API keys keep working while locked' : 'API keys stop when the vault locks')
     } catch (e) {
       toastError('Failed', e instanceof Error ? e.message : undefined)
     }
@@ -379,6 +392,15 @@ function McpCard({ disabled }: { disabled: boolean }) {
         </div>
       )}
       <div className="mt-3">
+        <ToggleRow
+          label="API keys work while the vault is locked"
+          hint="Turn off to stop every agent as soon as the vault locks"
+          value={whileLocked}
+          disabled={disabled || loading}
+          onChange={(v) => void setWhileLocked(v)}
+        />
+      </div>
+      <div className="mt-3">
         <div className="micro-label mb-1.5">Client config (paste into MCP clients)</div>
         <pre className="vault-scroll overflow-x-auto border border-white/[0.08] bg-black/40 p-3 font-mono text-[9px] leading-relaxed text-vault-text2">{`{
   "mcpServers": {
@@ -393,7 +415,7 @@ function McpCard({ disabled }: { disabled: boolean }) {
           <button className="vault-btn !px-2.5" onClick={() => void regenerate()} disabled={disabled || loading}>Reset local token</button>
           <button className="vault-btn vault-btn-ghost" onClick={() => void load()}>Refresh</button>
         </div>
-        <p className="mt-2 font-mono text-[8.5px] leading-relaxed text-vault-muted">MCP calls run under your current session. Tools return structured errors when the vault is locked. The server never listens on the network, only on loopback. Keys are generated and revoked from the Overview dashboard card (08 - Access).</p>
+        <p className="mt-2 font-mono text-[8.5px] leading-relaxed text-vault-muted">Each API key acts as the user who created it. The local token acts as whoever is signed in and never works while the vault is locked. The server listens only on this computer and refuses requests from websites. Create and revoke keys on the Overview dashboard (04 - Access).</p>
       </div>
     </div>
   )

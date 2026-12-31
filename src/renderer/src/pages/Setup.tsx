@@ -2,7 +2,7 @@ import { FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Check, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react'
 import { VaultMark } from '@/components/VaultMark'
-import gsap from 'gsap'
+import { gsap } from 'gsap'
 import { useEffect, useRef } from 'react'
 import { call, zeus } from '@/lib/api'
 import { passwordStrength } from '@/lib/format'
@@ -11,7 +11,9 @@ import { useSession } from '@/stores/session'
 
 export function Setup() {
   const navigate = useNavigate()
-  const [step, setStep] = useState<'intro' | 'account' | 'done'>('intro')
+  const [step, setStep] = useState<'intro' | 'account' | 'restore' | 'done'>('intro')
+  const [openError, setOpenError] = useState<string | null>(null)
+  const [passphrase, setPassphrase] = useState('')
   const [fullName, setFullName] = useState('')
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -26,7 +28,29 @@ export function Setup() {
     if (panelRef.current) gsap.fromTo(panelRef.current, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: 'power3.out' })
   }, [step])
 
+  useEffect(() => {
+    void call(zeus.setup.status()).then((s) => {
+      setOpenError(s.openError)
+      if (s.openError) setStep('restore')
+    }).catch(() => undefined)
+  }, [])
+
   const strength = passwordStrength(password)
+
+  const restore = async (e: FormEvent) => {
+    e.preventDefault()
+    if (busy || !passphrase) return
+    setBusy(true)
+    setError(null)
+    try {
+      // On success the application relaunches itself into the restored vault.
+      await call(zeus.backup.restorePortable(passphrase))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Restore failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -72,7 +96,28 @@ export function Setup() {
             <button className="vault-btn vault-btn-primary mt-8 h-11 w-full justify-center" onClick={() => setStep('account')}>
               Begin Initialization <ArrowRight size={13} />
             </button>
+            <button className="vault-btn vault-btn-ghost mt-3 h-10 w-full justify-center" onClick={() => { setError(null); setStep('restore') }}>
+              Restore from a recovery backup
+            </button>
           </div>
+        )}
+
+        {step === 'restore' && (
+          <form onSubmit={restore} className="vault-panel p-8">
+            <div className="micro-label">Recovery</div>
+            <h2 className="mt-1 font-condensed text-3xl font-semibold tracking-wide text-vault-text">RESTORE A RECOVERY BACKUP</h2>
+            <p className="mt-3 text-[12px] leading-relaxed text-vault-text2">
+              {openError ? 'The vault on this computer cannot be opened. Its files are kept in a pre-restore folder when you restore a recovery backup.' : 'Bring back a vault from a .zvport file made in Backup & Restore.'} Enter the backup passphrase, then choose the file. Afterwards, sign in with the username and password you used in that vault.
+            </p>
+            {openError && <div role="alert" className="mt-4 border border-vault-amber/40 bg-vault-amber/[0.08] px-3 py-2 font-mono text-[10px] text-vault-amber">{openError}</div>}
+            <label className="micro-label mb-1.5 mt-5 block" htmlFor="su-passphrase">Backup passphrase</label>
+            <input id="su-passphrase" type="password" autoFocus autoComplete="off" className="vault-input h-10 w-full px-3 font-mono" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
+            {error && <div role="alert" className="mt-4 border border-vault-red/40 bg-vault-red/[0.08] px-3 py-2 font-mono text-[10px] text-vault-red">{error}</div>}
+            <div className="mt-6 flex items-center gap-3">
+              {!openError && <button type="button" className="vault-btn vault-btn-ghost" onClick={() => { setError(null); setStep('intro') }}>Back</button>}
+              <button type="submit" disabled={busy || !passphrase} className="vault-btn vault-btn-primary h-11 flex-1 justify-center">{busy ? 'RESTORING…' : 'CHOOSE FILE & RESTORE'}</button>
+            </div>
+          </form>
         )}
 
         {step === 'account' && (

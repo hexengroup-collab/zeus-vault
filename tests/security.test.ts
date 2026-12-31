@@ -28,17 +28,17 @@ function makeContext() {
 describe('API key lifecycle', () => {
   it('issues keys, verifies them, and never stores plaintext', () => {
     const { db, apikeys, admin } = makeContext()
-    const generated = apikeys.generate('ci-runner', admin)
+    const generated = apikeys.generate({ label: 'ci-runner' }, admin)
     expect(generated.key.startsWith('zv_')).toBe(true)
     const row = db.get<Record<string, unknown>>('SELECT * FROM api_keys WHERE id = ?', [generated.id])!
     expect(String(row.key_hash)).not.toContain(generated.key)
-    expect(apikeys.verify(generated.key)).toEqual({ userId: admin.id, username: 'admin' })
+    expect(apikeys.verify(generated.key)).toMatchObject({ userId: admin.id, username: 'admin' })
     expect(apikeys.verify('zv_wrong')).toBeNull()
   })
 
   it('revokes immediately and keeps listing clean', () => {
     const { apikeys, admin } = makeContext()
-    const generated = apikeys.generate('temp', admin)
+    const generated = apikeys.generate({ label: 'temp' }, admin)
     expect(apikeys.verify(generated.key)).not.toBeNull()
     apikeys.revoke(generated.id, admin)
     expect(apikeys.verify(generated.key)).toBeNull()
@@ -47,7 +47,7 @@ describe('API key lifecycle', () => {
 
   it('prevents a standard user from revoking another owner\'s key', () => {
     const { db, auth, admin, apikeys } = makeContext()
-    const generated = apikeys.generate('admin-key', admin)
+    const generated = apikeys.generate({ label: 'admin-key' }, admin)
     const otherId = crypto.randomUUID()
     const now = new Date().toISOString()
     db.run(
@@ -90,6 +90,17 @@ describe('session locking', () => {
     expect(ctx.auth.lockState.locked).toBe(false)
     ctx.auth.logout()
     expect(ctx.auth.session).toBeNull()
+  })
+
+  it('stays open while there is activity', () => {
+    const ctx = makeContext()
+    ctx.settings.update({ inactivityLockMinutes: 1 }, 'admin')
+    ctx.auth.login('admin', 'CorrectHorse#9')
+    const inner = ctx.auth as unknown as { current: { lastActivityAt: string }; lastTouch: number }
+    inner.current.lastActivityAt = new Date(Date.now() - 10 * 60_000).toISOString()
+    inner.lastTouch = 0
+    ctx.auth.touch()
+    expect(ctx.auth.checkVaultTimeout()).toBe(false)
   })
 
   it('revokes all other sessions on password change', () => {

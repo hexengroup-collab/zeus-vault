@@ -106,8 +106,8 @@ function UserManagementInner() {
             await call(zeus.users.update({ id: suspendTarget.id, patch: { status: suspendTarget.status === 'active' ? 'suspended' : 'active' } }))
             toastInfo(suspendTarget.status === 'active' ? 'User suspended' : 'User reactivated', suspendTarget.username)
             reload()
-          } catch (e) {
-            toastError('Action failed', e instanceof Error ? e.message : undefined)
+          } catch (err) {
+            toastError('Action failed', err instanceof Error ? err.message : undefined)
           }
         }}
       />
@@ -135,8 +135,8 @@ function CreateUserModal({ open, onClose, onSaved }: { open: boolean; onClose: (
       toastOk('User created', username.trim())
       setFullName(''); setUsername(''); setEmail(''); setPassword(''); setRole('standard')
       onSaved()
-    } catch (e) {
-      setError(e instanceof ApiFailure ? [e.message, ...(e.fields ?? []).map((f) => f.message)].join(' ') : 'Create failed.')
+    } catch (err) {
+      setError(err instanceof ApiFailure ? [err.message, ...(err.fields ?? []).map((f) => f.message)].join(' ') : 'Create failed.')
     } finally {
       setBusy(false)
     }
@@ -196,8 +196,8 @@ function EditUserModal({ target, onClose, onSaved }: { target: UserRecord | null
       await call(zeus.users.update({ id: target.id, patch: { fullName: fullName.trim(), email: email.trim(), role } }))
       toastOk('User updated', target.username)
       onSaved()
-    } catch (e) {
-      toastError('Update failed', e instanceof Error ? e.message : undefined)
+    } catch (err) {
+      toastError('Update failed', err instanceof Error ? err.message : undefined)
     } finally {
       setBusy(false)
     }
@@ -237,8 +237,8 @@ function ResetPasswordModal({ target, onClose, onSaved }: { target: UserRecord |
       toastOk('Password reset', `${target.username} must change it at next sign-in`)
       setPassword('')
       onSaved()
-    } catch (e) {
-      toastError('Reset failed', e instanceof Error ? e.message : undefined)
+    } catch (err) {
+      toastError('Reset failed', err instanceof Error ? err.message : undefined)
     } finally {
       setBusy(false)
     }

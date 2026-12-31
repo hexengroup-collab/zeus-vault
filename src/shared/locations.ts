@@ -26,6 +26,8 @@ export const CA_PROVINCES: { name: string; abbr: string }[] = [
 
 export const REGIONS = [...US_STATES, ...CA_PROVINCES]
 
+const WORD_ABBREVIATIONS = new Set(['IN', 'OR', 'ME', 'HI', 'OK', 'ID', 'LA', 'PA', 'MA', 'AL', 'DE', 'CO', 'OH', 'ON'])
+
 export function findRegion(text: string): { name: string; abbr: string; index: number; length: number } | null {
   const lower = text.toLowerCase()
   let best: { name: string; abbr: string; index: number; length: number } | null = null
@@ -40,13 +42,10 @@ export function findRegion(text: string): { name: string; abbr: string; index: n
       }
       continue
     }
-    const abbrIdx = lower.search(new RegExp(`(^|[^a-z])${r.abbr.toLowerCase()}([^a-z]|$)`))
-    if (abbrIdx >= 0) {
-      const m = new RegExp(`(^|[^a-z])${r.abbr.toLowerCase()}([^a-z]|$)`).exec(lower)
-      if (m) {
-        const start = abbrIdx + m[1].length
-        if (!best || r.abbr.length > best.length) best = { ...r, index: start, length: r.abbr.length }
-      }
+    for (const m of text.matchAll(new RegExp(`(?<![A-Za-z])${r.abbr}(?![A-Za-z])`, 'gi'))) {
+      // "in", "or" and "me" are words first: read them as a state only in capitals, after a comma or on their own.
+      const isWord = WORD_ABBREVIATIONS.has(r.abbr) && m[0] !== r.abbr && !/,\s*$/.test(text.slice(0, m.index)) && text.trim().length > r.abbr.length
+      if (!isWord && (!best || r.abbr.length > best.length)) best = { ...r, index: m.index, length: r.abbr.length }
     }
   }
   return best

@@ -597,7 +597,31 @@ export const MIGRATIONS: Migration[] = [
       db.exec(`ALTER TABLE photo_tokens ADD COLUMN face_desc TEXT`)
     },
   },
+  {
+    version: 11,
+    name: 'retokenize-normalized-images',
+    up: (db) => {
+      // Fingerprints now honour rotation and transparency. Recompute them in the
+      // background; saved face data stays. Manually bound face crops (gallery
+      // rows without an image) have no stored source image, so they are kept.
+      db.exec(`UPDATE photo_tokens SET status='queued' WHERE status='done' AND (image_id IS NOT NULL OR kind='avatar')`)
+    },
+  },
+  {
+    version: 12,
+    name: 'api-key-limits',
+    up: (db) => {
+      // Keys that already exist keep everything they could do before.
+      db.exec(`
+        ALTER TABLE api_keys ADD COLUMN scope TEXT NOT NULL DEFAULT 'write';
+        ALTER TABLE api_keys ADD COLUMN allow_secrets INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE api_keys ADD COLUMN expires_at TEXT;
+      `)
+    },
+  },
 ]
+
+export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version
 
 export function migrate(db: Db): { version: number; applied: number[] } {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`)

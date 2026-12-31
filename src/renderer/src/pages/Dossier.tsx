@@ -1,6 +1,6 @@
 import { ChangeEvent, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import gsap from 'gsap'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { gsap } from 'gsap'
 import {
   Archive,
   ArrowLeft,
@@ -29,6 +29,8 @@ import { Section } from '@/components/Section'
 import { FieldRow } from '@/components/FieldRow'
 import { ConfirmModal } from '@/components/ConfirmModal'
 import { Modal } from '@/components/Modal'
+import type { DossierPdfMode } from '@shared/types'
+import { MediaViewer, type MediaItem } from '@/components/MediaViewer'
 import { toastError, toastInfo, toastOk } from '@/stores/toast'
 import { formatTimestamp, relativeTime } from '@shared/time'
 import { bytes, defaultAvatar, ageFromDob } from '@/lib/format'
@@ -44,7 +46,13 @@ export function Dossier() {
   const [favorite, setFavorite] = useState<boolean | null>(null)
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [lightbox, setLightbox] = useState<string | null>(null)
+  // The open image or document lives in the address, so links can point at it and Back works.
+  const [params, setParams] = useSearchParams()
+  const openMedia = (mediaId: string | null, replace = false) => setParams(mediaId ? { media: mediaId } : {}, { replace })
+  const [pdfOpen, setPdfOpen] = useState(false)
+  const [pdfMode, setPdfMode] = useState<DossierPdfMode>('print')
+  const [pdfSecrets, setPdfSecrets] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [tab, setTab] = useState<'history' | 'audit'>('history')
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [hoveredZoom, setHoveredZoom] = useState(false)
@@ -167,13 +175,18 @@ export function Dossier() {
     toastOk(ok ? 'Full dossier copied' : 'Copy failed', d.profileCode)
   }
   const exportPdf = async () => {
+    if (exporting) return
+    setExporting(true)
     try {
-      const picked = await call(zeus.importexport.pickSave({ format: 'pdf', defaultName: `dossier-${d.profileCode}.pdf` }))
+      const picked = await call(zeus.importexport.pickSave({ format: 'pdf', defaultName: `dossier-${d.profileCode}${pdfMode === 'digital' ? '-full' : ''}.pdf` }))
       if (!picked) return
-      const result = await call(zeus.importexport.exportDossier({ id: d.id, includeSensitive: false, targetPath: picked.filePath }))
-      toastOk('Dossier exported', result.filePath)
+      const result = await call(zeus.importexport.exportDossier({ id: d.id, mode: pdfMode, includeSensitive: pdfSecrets, targetPath: picked.filePath }))
+      setPdfOpen(false)
+      toastOk(`Dossier exported, ${result.pages} ${result.pages === 1 ? 'page' : 'pages'}`, result.filePath)
     } catch (e) {
       toastError('Export failed', e instanceof Error ? e.message : undefined)
+    } finally {
+      setExporting(false)
     }
   }
   const onAttachment = async (e: ChangeEvent<HTMLInputElement>, kind: 'attachment' | 'gallery-image') => {
@@ -181,30 +194,31 @@ export function Dossier() {
     e.target.value = ''
     if (!file) return
     const reader = new FileReader()
-    reader.onload = async () => {
+    reader.addEventListener('load', async () => {
       try {
         const dataUrl = String(reader.result)
         if (kind === 'attachment') {
-          await call(zeus.profiles.addAttachment({ id: d.id, name: file.name, mime: file.type || 'application/octet-stream', dataUrl, category: 'documents' }))
+          const imageId = await call(zeus.profiles.addAttachment({ id: d.id, name: file.name, mime: file.type || 'application/octet-stream', dataUrl, category: 'documents' }))
           toastOk('Attachment added', file.name)
           // Deep tokenize every uploaded image (face + object), not just avatars.
           try {
-            const { captureDescriptor } = await import('@/lib/facefinder')
-            const desc = await captureDescriptor(dataUrl)
-            if (desc) await call(zeus.photos.saveDesc({ profileId: d.id, desc, kind: 'attachment' }))
+            if (/^image\/(jpeg|png|webp)$/.test(file.type)) {
+              const { captureFace } = await import('@/lib/facefinder')
+              const face = await captureFace(dataUrl)
+              if (face?.desc) await call(zeus.photos.saveDesc({ profileId: d.id, desc: face.desc, kind: 'attachment', imageId }))
+            }
           } catch {
             /* descriptor capture optional */
           }
         } else {
-          await call(zeus.profiles.addGalleryImage({ id: d.id, name: file.name, dataUrl }))
+          const imageId = await call(zeus.profiles.addGalleryImage({ id: d.id, name: file.name, dataUrl }))
           toastOk('Image added', file.name)
           // Capture deep face descriptor from the new image (best-effort).
           try {
-            const { captureDescriptor, captureGeometry } = await import('@/lib/facefinder')
-            const desc = await captureDescriptor(dataUrl)
-            if (desc) await call(zeus.photos.saveDesc({ profileId: d.id, desc, kind: 'gallery' }))
-            const geom = await captureGeometry(dataUrl)
-            if (geom) await call(zeus.photos.saveGeom({ profileId: d.id, geom, kind: 'gallery' }))
+            const { captureFace } = await import('@/lib/facefinder')
+            const face = await captureFace(dataUrl)
+            if (face?.desc) await call(zeus.photos.saveDesc({ profileId: d.id, desc: face.desc, kind: 'gallery', imageId }))
+            if (face?.geom) await call(zeus.photos.saveGeom({ profileId: d.id, geom: face.geom, kind: 'gallery', imageId }))
           } catch {
             /* capture optional */
           }
@@ -213,9 +227,14 @@ export function Dossier() {
       } catch (err) {
         toastError('Upload rejected', err instanceof Error ? err.message : undefined)
       }
-    }
+    })
     reader.readAsDataURL(file)
   }
+
+  const media: MediaItem[] = [
+    ...d.images.map((i) => ({ id: i.id, kind: 'image' as const, name: i.name, mime: i.mime, dataUrl: i.dataUrl })),
+    ...d.attachments.map((a) => ({ id: a.id, kind: 'attachment' as const, name: a.name, mime: a.mime, dataUrl: a.dataUrl })),
+  ]
 
   return (
     <div className="vault-scroll min-h-full">
@@ -240,7 +259,11 @@ export function Dossier() {
             <h1 className="mt-1 truncate font-condensed text-5xl font-bold leading-none tracking-tight text-vault-text">{d.basic.fullName}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <span className="font-mono text-[11px] tracking-[0.1em] text-vault-red">{d.profileCode}</span>
-              <span className="flex items-center gap-1.5 text-[11px] text-vault-text2"><FlagIcon iso2={d.basic.countryIso2} />{d.basic.country || 'Unknown'}{d.basic.city ? ` · ${d.basic.city}` : ''}</span>
+              <span className="flex items-center gap-1.5 text-[11px] text-vault-text2">
+                <FlagIcon iso2={d.basic.countryIso2} />
+                {d.basic.country ? <button className="hover:text-vault-text hover:underline" title={`Find everyone in ${d.basic.country}`} onClick={() => navigate(`/search?q=${encodeURIComponent(d.basic.country)}`)}>{d.basic.country}</button> : 'Unknown'}
+                {d.basic.city && <> · <button className="hover:text-vault-text hover:underline" title={`Find everyone in ${d.basic.city}`} onClick={() => navigate(`/search?q=${encodeURIComponent(d.basic.city)}`)}>{d.basic.city}</button></>}
+              </span>
               <span className="chip">{d.basic.categoryName}</span>
               <span className={`chip ${d.status === 'active' ? '!border-vault-green/40 !text-vault-green' : '!border-vault-amber/40 !text-vault-amber'}`}>{d.status}</span>
               {age !== null && <span className="chip">AGE {age}</span>}
@@ -259,7 +282,7 @@ export function Dossier() {
               {!isReadOnly && <button className="vault-btn" onClick={() => void doDuplicate()}><Copy size={12} /> Duplicate</button>}
               {!isReadOnly && <button className="vault-btn" onClick={() => void setInheritOpen(true)}><ScanFace size={12} /> Inherit face data</button>}
               <button className="vault-btn" onClick={() => void copyAll()}><Copy size={12} /> Copy All</button>
-              <button className="vault-btn" onClick={() => void exportPdf()}><Download size={12} /> Dossier PDF</button>
+              {!isReadOnly && <button className="vault-btn" onClick={() => { setPdfSecrets(false); setPdfOpen(true) }}><Download size={12} /> Dossier PDF</button>}
               {!isReadOnly && (
                 <button className="vault-btn" onClick={() => setConfirmArchive(true)}>
                   {d.status === 'archived' ? <><RotateCcw size={12} /> Restore</> : <><Archive size={12} /> Archive</>}
@@ -467,7 +490,7 @@ export function Dossier() {
             {d.images.length > 0 && (
               <div className="mb-3 grid grid-cols-4 gap-2">
                 {d.images.map((img) => (
-                  <button key={img.id} className="group relative overflow-hidden border border-white/[0.08]" onClick={() => setLightbox(img.dataUrl)} title={img.name}>
+                  <button key={img.id} className="group relative overflow-hidden border border-white/[0.08]" onClick={() => openMedia(img.id)} title={img.name}>
                     <img src={img.dataUrl} alt={img.name} className="h-20 w-full object-cover transition-transform duration-300 group-hover:scale-110" />
                     {!isReadOnly && (
                       <span
@@ -497,11 +520,17 @@ export function Dossier() {
             <div className="space-y-1">
               {d.attachments.map((a) => (
                 <div key={a.id} className="flex items-center gap-2 border border-white/[0.05] bg-white/[0.02] px-2 py-1.5">
-                  <FileText size={13} className="shrink-0 text-vault-text2" strokeWidth={1.5} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[10.5px] text-vault-text">{a.name}</div>
-                    <div className="font-mono text-[8px] uppercase tracking-[0.14em] text-vault-muted">{bytes(a.size)} · {a.uploadedBy}</div>
-                  </div>
+                  <button className="group flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={() => openMedia(a.id)}>
+                    {a.mime.startsWith('image/') ? (
+                      <img src={a.dataUrl} alt="" className="h-9 w-12 shrink-0 border border-white/10 object-cover" />
+                    ) : (
+                      <span className="flex h-9 w-12 shrink-0 items-center justify-center border border-white/10"><FileText size={14} className="text-vault-text2" strokeWidth={1.5} /></span>
+                    )}
+                    <span className="min-w-0">
+                      <span className="block truncate text-[11.5px] text-vault-text group-hover:text-vault-red">{a.name}</span>
+                      <span className="block font-mono text-[9px] uppercase tracking-[0.12em] text-vault-muted">{bytes(a.size)} · {a.uploadedBy}</span>
+                    </span>
+                  </button>
                   <a href={a.dataUrl} download={a.name} className="text-vault-muted transition-colors hover:text-vault-text" aria-label="Download"><Download size={13} /></a>
                   {!isReadOnly && (
                     <button className="text-vault-muted transition-colors hover:text-vault-red" onClick={() => void call(zeus.profiles.removeAttachment(a.id)).then(() => reload())} aria-label="Remove attachment">
@@ -559,11 +588,28 @@ export function Dossier() {
         </div>
       </div>
 
-      {/* Lightbox for gallery images */}
-      <Modal open={!!lightbox} onClose={() => setLightbox(null)} title="Attachment Preview" width="max-w-3xl">
-        {lightbox && <img src={lightbox} alt="attachment" className="max-h-[70vh] w-full object-contain" />}
-      </Modal>
+      <MediaViewer items={media} activeId={params.get('media')} onSelect={(mediaId) => openMedia(mediaId, true)} onClose={() => openMedia(null, true)} />
 
+      <Modal open={pdfOpen} onClose={() => setPdfOpen(false)} title="Dossier PDF" subtitle={d.profileCode}>
+        <div className="space-y-2" role="radiogroup" aria-label="PDF version">
+          {([
+            ['print', 'For printing', 'The essentials on 5 pages at most. Anything left out is listed, with where to find it in Zeus.'],
+            ['digital', 'Digital copy', 'Everything in the dossier: all pictures, scanned text, notes and the change history. As many pages as it takes.'],
+          ] as const).map(([mode, name, text]) => (
+            <button key={mode} type="button" role="radio" aria-checked={pdfMode === mode} onClick={() => setPdfMode(mode)} className={`block w-full border px-3 py-2.5 text-left transition-colors ${pdfMode === mode ? 'border-vault-red/60 bg-vault-red/[0.06]' : 'border-white/[0.07] hover:border-white/20'}`}>
+              <span className="block text-[12.5px] text-vault-text">{name}</span>
+              <span className="mt-0.5 block text-[11px] leading-relaxed text-vault-text2">{text}</span>
+            </button>
+          ))}
+        </div>
+        <label className="mt-3 flex items-center gap-2 text-[11.5px] text-vault-text2">
+          <input type="checkbox" className="accent-[#E34B64]" checked={pdfSecrets} onChange={(e) => setPdfSecrets(e.target.checked)} /> Include passwords and secret fields in readable form
+        </label>
+        <div className="mt-4 flex justify-end gap-2">
+          <button className="vault-btn" onClick={() => setPdfOpen(false)}>Cancel</button>
+          <button className="vault-btn vault-btn-primary" disabled={exporting} onClick={() => void exportPdf()}>{exporting ? 'Saving…' : 'Save PDF'}</button>
+        </div>
+      </Modal>
       <ConfirmModal
         open={confirmArchive}
         onClose={() => setConfirmArchive(false)}

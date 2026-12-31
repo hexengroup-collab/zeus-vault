@@ -1,7 +1,7 @@
 {
   "name": "zeus-vault",
   "productName": "Zeus Vault",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Zeus Vault - Encrypted Desktop Profile Management and Intelligence Archive",
   "author": "Zeus Vault",
   "license": "MIT",
@@ -27,10 +27,19 @@
       "minimatch": "^11.0.5"
     },
     "app-builder-lib": {
-      "minimatch": "^11.0.5"
+      "minimatch": "^11.0.5",
+      "semver": "^7.8.6"
     },
     "@electron/asar": {
       "minimatch": "^3.1.5"
+    },
+    "cross-spawn": "^7.1.2",
+    "tar": "^8.2.3",
+    "exceljs": {
+      "unzipper": "^0.12.5"
+    },
+    "@electron/rebuild": {
+      "node-gyp": "^13.2.0"
     }
   },
   "build": {
@@ -50,7 +59,7 @@
       "node_modules/pdf-lib/**",
       "node_modules/sharp/**",
       "node_modules/@img/**",
-      "node_modules/better-sqlite3/**",
+      "node_modules/better-sqlite3-multiple-ciphers/**",
       "node_modules/tesseract.js/**",
       "node_modules/tesseract.js-core/**",
       "node_modules/dayjs/**",
@@ -91,25 +100,24 @@
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",
     "@tailwindcss/vite": "^4.3.4",
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.6",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.2.1",
-    "electron": "^45.5.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.3",
     "electron-builder": "^26.18.0",
     "oxlint": "^1.95.0",
     "tailwindcss": "^4.3.4",
     "typescript": "^7.0.2",
-    "vite": "^8.3.6",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@fontsource/barlow-condensed": "^5.3.0",
-    "@fontsource/ibm-plex-mono": "^5.3.0",
-    "@fontsource/inter": "^5.3.0",
-    "@mediapipe/tasks-vision": "^1.2.3",
+    "@fontsource/atkinson-hyperlegible-mono": "^6.0.1",
+    "@fontsource/atkinson-hyperlegible-next": "^6.0.1",
+    "@fontsource/sofia-sans-condensed": "^6.0.1",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
@@ -119,14 +127,13 @@
     "@tensorflow/tfjs": "^4.22.0",
     "@tensorflow/tfjs-backend-wasm": "^4.22.0",
     "@vladmandic/face-api": "^1.7.15",
-    "better-sqlite3": "^13.2.0",
+    "better-sqlite3-multiple-ciphers": "^13.2.0",
     "country-flag-icons": "^1.6.20",
     "exceljs": "^4.4.0",
     "gsap": "^3.15.1",
     "i18next": "^27.2.2",
     "jsqr": "^1.4.0",
-    "lucide-react": "^1.72.0",
-    "pdf-lib": "^1.17.1",
+    "lucide-react": "^1.95.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

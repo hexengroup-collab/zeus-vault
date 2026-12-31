@@ -1,8 +1,12 @@
-import { useRef, useState } from 'react'
+import { fileToDataUrl } from '@/lib/images'
+import { ScanBeam } from '@/components/ScanLoader'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Image as ImageIcon, ScanFace, Users } from 'lucide-react'
 import { call, zeus } from '@/lib/api'
 import { detectPeople, type DetectedFace } from '@/lib/facefinder'
+import { takeHandoff } from '@/lib/handoff'
+import { dataUrlToFile } from '@/lib/images'
 import { toastError, toastOk } from '@/stores/toast'
 import type { ProfileListItem } from '@shared/types'
 
@@ -47,7 +51,7 @@ export function PersonFinder() {
 
   const saveFaceTo = async (face: DetectedFace, profile: ProfileListItem) => {
     try {
-      await call(zeus.photos.saveFace({ profileId: profile.id, cropDataUrl: face.crop, geom: undefined, desc: face.desc ?? undefined }))
+      await call(zeus.photos.saveFace({ profileId: profile.id, cropDataUrl: face.crop, desc: face.desc ?? undefined }))
       toastOk('Face saved', `${face.match ? 'updated' : 'new'} reference under ${profile.fullName} (${profile.profileCode})`)
       setSaveFor(null)
     } catch (e) {
@@ -57,30 +61,31 @@ export function PersonFinder() {
 
   const onFile = async (file: File | undefined) => {
     if (!file) return
-    const url = URL.createObjectURL(file)
-    setSrc(url)
     setFaces([])
     setBusy(true)
     setModelStatus('loading')
     try {
-      const detected = await detectPeople(url)
+      // Re-encoded at full detail for any ordinary photo, so the page never shows the raw file.
+      const url = await fileToDataUrl(file, 4096, 0.95)
       const probe = new Image()
       await new Promise<void>((res) => {
-        probe.onload = () => res()
-        probe.onerror = () => res()
+        probe.addEventListener('load', () => res())
+        probe.addEventListener('error', () => res())
         probe.src = url
       })
       setDims({ w: probe.naturalWidth, h: probe.naturalHeight })
+      setSrc(url)
+      const detected = await detectPeople(url)
       setModelStatus('ready')
       if (detected.length === 0) {
         toastError('No faces found', 'Try a clearer, front-facing photo.')
         return
       }
-      toastOk(`${detected.length} face${detected.length === 1 ? '' : 's'} found`, 'Matching each face against stored face descriptors (distance ≤ 0.6)…')
+      toastOk(`${detected.length} face${detected.length === 1 ? '' : 's'} found`, 'Matching each face against stored face descriptors …')
       const withMatch = await Promise.all(
         detected.map(async (f) => {
           try {
-            const hits = await call(zeus.photos.matchFace({ cropDataUrl: f.crop, geom: f.geom ?? undefined, desc: f.desc ?? undefined, quality: f.quality }))
+            const hits = await call(zeus.photos.matchFace({ cropDataUrl: f.crop, geom: f.geom ?? undefined, desc: f.desc ?? undefined }))
             const best = hits[0]
             return best ? { ...f, match: { profileId: best.profileId, score: best.score, distance: best.distance, name: best.name, code: best.code } } : f
           } catch {
@@ -96,6 +101,12 @@ export function PersonFinder() {
       setBusy(false)
     }
   }
+
+  useEffect(() => {
+    const image = takeHandoff()
+    if (image) void onFile(dataUrlToFile(image.name, image.dataUrl))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
     <div className="mx-auto max-w-5xl p-6">
@@ -132,13 +143,14 @@ export function PersonFinder() {
         <div className="mt-6">
           <div className="relative mx-auto w-fit max-w-full overflow-hidden border border-white/10">
             <img src={src} alt="People photo" className="block max-h-[70vh] max-w-full" />
+            {busy && <ScanBeam />}
             <svg viewBox={`0 0 ${dims.w} ${dims.h}`} className="absolute inset-0 h-full w-full" preserveAspectRatio="none">
               {faces.map((f, i) => {
                 const c = BOX_COLORS[i % BOX_COLORS.length]
                 const active = hover === f.index
                 return (
                   <g key={f.index} onMouseEnter={() => setHover(f.index)} onMouseLeave={() => setHover(null)} onClick={() => f.match && navigate(`/profiles/${f.match.profileId}`)} className={f.match ? 'cursor-pointer' : ''}>
-                    <rect x={f.box.x} y={f.box.y} width={f.box.w} height={f.box.h} fill="none" stroke={c} strokeWidth={active ? 6 : 3} />
+                    <rect x={f.box.x} y={f.box.y} width={f.box.w} height={f.box.h} fill="none" stroke={c} strokeWidth={active ? 6 : 3} pathLength={1} className="zv-draw" />
                     {MESH_LINKS.map(([a, b], j) => {
                       const pa = f.landmarks[a]
                       const pb = f.landmarks[b]
@@ -150,18 +162,22 @@ export function PersonFinder() {
                       if (!pt) return null
                       return <circle key={j} cx={pt.x} cy={pt.y} r={dims.w * 0.006} fill={c} />
                     })}
-                    {f.match ? (
-                      <g>
-                        <rect x={f.box.x} y={Math.max(0, f.box.y - dims.h * 0.055)} width={dims.w * 0.34} height={dims.h * 0.05} fill="#0D0F12" stroke={c} strokeWidth={1.5} />
-                      <text x={f.box.x + 6} y={Math.max(0, f.box.y - dims.h * 0.016)} fill={c} fontSize={dims.h * 0.032} fontFamily="monospace">
-                        {`#${f.index + 1} ${f.match.score >= 85 ? f.match.name : f.match.score >= 70 ? `~${f.match.name}` : 'no confident match'} d=${f.match.distance !== null && f.match.distance !== undefined ? f.match.distance.toFixed(2) : '?'} ${f.match.score.toFixed(0)}%`}
-                      </text>
-                      </g>
-                    ) : (
-                      <text x={f.box.x} y={Math.max(0, f.box.y - 6)} fill={c} fontSize={dims.h * 0.03} fontFamily="monospace">
-                        {`#${f.index + 1} unknown`}
-                      </text>
-                    )}
+                    {(() => {
+                      const m = f.match
+                      const label = m
+                        ? `#${f.index + 1} ${m.score >= 85 ? m.name : m.score >= 70 ? `~${m.name}` : 'no confident match'} ${m.score.toFixed(0)}%`
+                        : `#${f.index + 1} unknown`
+                      const size = dims.h * 0.028
+                      const width = (label.length * 0.62 + 1) * size
+                      const x = Math.max(0, Math.min(f.box.x, dims.w - width))
+                      const y = Math.max(0, f.box.y - size * 1.8)
+                      return (
+                        <g>
+                          <rect x={x} y={y} width={width} height={size * 1.7} fill="#0D0F12" stroke={c} strokeWidth={1.5} />
+                          <text x={x + size * 0.5} y={y + size * 1.18} fill={c} fontSize={size} fontFamily="'Atkinson Hyperlegible Mono', monospace">{label}</text>
+                        </g>
+                      )
+                    })()}
                   </g>
                 )
               })}

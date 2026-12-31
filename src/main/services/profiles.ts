@@ -1,3 +1,4 @@
+import { copyPhotoTokens } from './photos'
 import type { Db, Param } from '../db/sqlite'
 import type {
   CustomField,
@@ -111,6 +112,15 @@ export class ProfilesService {
     ])
   }
 
+  /** Rebuilds the search index once after an update that widens what is indexed. */
+  reindexIfNeeded(): void {
+    if (this.settings.getRaw('search.index_version') === '2') return
+    this.db.transaction(() => {
+      for (const { id } of this.db.all<{ id: string }>('SELECT id FROM profiles WHERE deleted_at IS NULL')) this.syncFts(id)
+      this.settings.setRaw('search.index_version', '2')
+    })
+  }
+
   syncFts(profileId: string): void {
     try {
       this.db.run('DELETE FROM profiles_fts WHERE profile_id = ?', [profileId])
@@ -119,6 +129,9 @@ export class ProfilesService {
     }
     const row = this.db.get<Record<string, unknown>>(
       `SELECT p.full_name, p.username, p.city, p.state, p.country, p.tags_text, p.notes,
+              p.dob || ' ' || p.nationality || ' ' || p.profile_code || ' ' ||
+              COALESCE(ad.street || ' ' || ad.apartment || ' ' || ad.city || ' ' || ad.state || ' ' || ad.postal_code || ' ' || ad.country, '') || ' ' ||
+              COALESCE(pf.company || ' ' || pf.occupation || ' ' || pf.job_title, '') AS extra,
               COALESCE(cat.name,'') AS category,
               COALESCE(pc.primary_email,'') || ' ' || COALESCE(pc.secondary_email,'') || ' ' || COALESCE(pc.alt_email,'') || ' ' || COALESCE(pf.work_email,'') || ' ' || COALESCE(pa.login_email,'') AS emails,
               COALESCE(pc.primary_phone,'') || ' ' || COALESCE(pc.secondary_phone,'') AS phones
@@ -127,11 +140,17 @@ export class ProfilesService {
          LEFT JOIN profile_contacts pc ON pc.profile_id = p.id
          LEFT JOIN profile_professional pf ON pf.profile_id = p.id
          LEFT JOIN profile_accounts pa ON pa.profile_id = p.id
+         LEFT JOIN profile_addresses ad ON ad.profile_id = p.id
         WHERE p.id = ?`,
       [profileId],
     )
     if (!row) return
     const str = (v: unknown) => String(v ?? '')
+    // Encrypted values never enter the index. Numbers are also indexed without
+    // separators, so "1990 2233 4455" is found as 199022334455 too.
+    const custom = this.db
+      .all<{ value: string }>("SELECT value FROM profile_custom_fields WHERE profile_id = ? AND value_enc = 0 AND value <> ''", [profileId])
+      .flatMap(({ value }) => (/\d[\s-]+\d/.test(value) ? [value, value.replace(/[\s-]+/g, '')] : [value]))
     const params: Param[] = [
       profileId,
       str(row.full_name),
@@ -143,7 +162,7 @@ export class ProfilesService {
       str(row.country),
       str(row.category),
       str(row.tags_text),
-      str(row.notes),
+      [row.notes, row.extra, ...custom].map(str).join(' '),
     ]
     this.db.run(
       `INSERT INTO profiles_fts(profile_id, full_name, username, emails, phones, city, state, country, category, tags, notes)
@@ -332,7 +351,7 @@ export class ProfilesService {
     if (term) {
       const tokens = term
         .split(/\s+/)
-        .map((t) => t.replace(/"/g, '').replace(/[^\w@.-]/g, ''))
+        .map((t) => t.replace(/[^\p{L}\p{M}\p{N}_@.-]/gu, ''))
         .filter(Boolean)
       const ftsTerm = tokens.map((t) => `"${t}"*`).join(' AND ')
       let ftsIds: string[] | null = null
@@ -807,7 +826,7 @@ export class ProfilesService {
       [profileId, input.custom.personalNotes, input.custom.internalNotes, JSON.stringify(input.custom.personalTags ?? []), now],
     )
     this.db.run('DELETE FROM profile_custom_fields WHERE profile_id = ?', [profileId])
-    for (const f of input.custom.fields.filter((f) => f.label.trim())) {
+    for (const f of input.custom.fields.filter((x) => x.label.trim())) {
       const secret = f.type === 'secret'
       this.db.run(
         'INSERT INTO profile_custom_fields(id, profile_id, label, value, value_enc, field_type, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?)',
@@ -896,6 +915,20 @@ export class ProfilesService {
       if (prev === f.value) continue
       events.push({ profileId: id, section: f.section, field: f.field, label: f.label, oldValue: prev || null, newValue: f.value || null, action: 'FIELD_UPDATED', actor, at: now })
       auditEvents.push({ field: f.key, label: f.label, oldValue: prev || null, newValue: f.value || null })
+    }
+    // Custom fields are matched by label. Values the user encrypted stay out of the history.
+    const stored = new Map(this.db.all<{ label: string; value: string; value_enc: number }>('SELECT label, value, value_enc FROM profile_custom_fields WHERE profile_id = ?', [id]).map((r) => [r.label, r]))
+    const fields = new Map(input.custom.fields.filter((f) => f.label.trim()).map((f) => [f.label.trim().slice(0, 120), f]))
+    for (const label of new Set([...stored.keys(), ...fields.keys()])) {
+      const was = stored.get(label)
+      const is = fields.get(label)
+      const old = was?.value_enc ? decryptField(was.value, this.fieldKey) : was?.value ?? ''
+      if (old === (is?.value ?? '')) continue
+      const hidden = !!was?.value_enc || is?.type === 'secret'
+      const show = (v: string) => (v ? (hidden ? '[encrypted]' : v) : null)
+      const change = { label, oldValue: show(old), newValue: show(is?.value ?? '') }
+      events.push({ profileId: id, section: 'custom', field: label, ...change, action: 'FIELD_UPDATED', actor, at: now })
+      auditEvents.push({ field: `custom.${label}`, ...change })
     }
     if (passwordChanged) {
       events.push({ profileId: id, section: 'account', field: 'password', label: 'Account Password', oldValue: 'set', newValue: 'set', action: 'FIELD_UPDATED', actor, at: now })
@@ -1033,33 +1066,7 @@ export class ProfilesService {
     }
     const copy = this.create(input, actor)
     // Carry face/photo intelligence to the duplicate automatically.
-    const srcTokens = this.db.all<Record<string, unknown>>('SELECT * FROM photo_tokens WHERE profile_id = ?', [id])
-    const now = new Date().toISOString()
-    for (const r of srcTokens) {
-      this.db.run(
-        `INSERT INTO photo_tokens(id, profile_id, image_id, kind, phash, ahash, face_detected, face_phash, face_box, face_geom, face_desc, histogram, status, attempts, error, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [
-          crypto.randomUUID(),
-          copy.id,
-          String(r.image_id ?? '') || null,
-          String(r.kind ?? 'gallery'),
-          (r.phash as string) ?? null,
-          (r.ahash as string) ?? null,
-          Number(r.face_detected ?? 0),
-          (r.face_phash as string) ?? null,
-          (r.face_box as string) ?? null,
-          (r.face_geom as string) ?? null,
-          (r.face_desc as string) ?? null,
-          (r.histogram as string) ?? null,
-          String(r.status ?? 'done'),
-          Number(r.attempts ?? 0),
-          (r.error as string) ?? null,
-          now,
-          now,
-        ],
-      )
-    }
+    copyPhotoTokens(this.db, id, copy.id)
     this.audit.record(actor, {
       eventType: 'PROFILE_DUPLICATED',
       targetType: 'profile',

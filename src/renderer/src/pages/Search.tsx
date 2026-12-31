@@ -1,9 +1,10 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import gsap from 'gsap'
+import { ScanBeam, ScanLoader } from '@/components/ScanLoader'
 import { Bookmark, CornerDownLeft, Image as ImageIcon, QrCode, Scan, Trash2, Wand2 } from 'lucide-react'
 import { call, zeus } from '@/lib/api'
-import { decodeQr, fileToDataUrl } from '@/lib/images'
+import { takeHandoff } from '@/lib/handoff'
+import { dataUrlToFile, decodeQr, fileToDataUrl } from '@/lib/images'
 import { Avatar } from '@/components/Avatar'
 import { defaultAvatar } from '@/lib/format'
 import { useAsync } from '@/lib/useAsync'
@@ -22,6 +23,10 @@ const EXAMPLES = [
   'Find profiles with missing phone numbers',
 ]
 
+type Mode = 'text' | 'semantic' | 'documents' | 'photos'
+const modeOf = (v: string | null): Mode => (v === 'semantic' || v === 'documents' || v === 'photos' ? v : 'text')
+const mediaLink = (profileId: string, mediaId?: string | null) => `/profiles/${profileId}${mediaId ? `?media=${mediaId}` : ''}`
+
 export function SearchPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -29,12 +34,12 @@ export function SearchPage() {
   const [result, setResult] = useState<SearchResults | null>(null)
   const [searching, setSearching] = useState(false)
   const [page, setPage] = useState(1)
-  const [mode, setMode] = useState<'text' | 'semantic' | 'documents' | 'photos'>('text')
-  const [semantic, setSemantic] = useState<{ profileId: string; score: number }[]>([])
+  const [mode, setMode] = useState<Mode>(modeOf(searchParams.get('mode')))
+  const [semantic, setSemantic] = useState<{ profileId: string; score: number; name: string; code: string; avatar: string | null }[]>([])
   const [docs, setDocs] = useState<{ attachmentId: string; profileId: string; name: string; snippet: string }[]>([])
   const [docStatus, setDocStatus] = useState<{ done: number; pending: number; failed: number } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const scanRef = useRef<HTMLDivElement>(null)
+  const lastRun = useRef('')
   const imageInputRef = useRef<HTMLInputElement>(null)
 
   const [preview, setPreview] = useState<string | null>(null)
@@ -57,15 +62,15 @@ export function SearchPage() {
       let n = 0
       for (const p of all.rows) {
         const detail = await call(zeus.profiles.get(p.id))
-        const sources: { url: string; kind: 'avatar' | 'gallery' | 'attachment' }[] = [
+        const sources: { url: string; kind: 'avatar' | 'gallery' | 'attachment'; imageId?: string }[] = [
           ...(detail.avatar ? [{ url: detail.avatar, kind: 'avatar' as const }] : []),
-          ...(detail.images ?? []).map((i) => ({ url: i.dataUrl, kind: 'gallery' as const })),
-          ...(detail.attachments ?? []).filter((a) => a.mime.startsWith('image/')).map((a) => ({ url: a.dataUrl, kind: 'attachment' as const })),
+          ...(detail.images ?? []).map((i) => ({ url: i.dataUrl, kind: 'gallery' as const, imageId: i.id })),
+          ...(detail.attachments ?? []).filter((a) => a.mime.startsWith('image/')).map((a) => ({ url: a.dataUrl, kind: 'attachment' as const, imageId: a.id })),
         ]
         for (const s of sources) {
           const desc = await captureDescriptor(s.url)
           if (desc) {
-            await call(zeus.photos.saveDesc({ profileId: p.id, desc, kind: s.kind }))
+            await call(zeus.photos.saveDesc({ profileId: p.id, desc, kind: s.kind, imageId: s.imageId }))
             n++
           }
           await new Promise((r) => setTimeout(r, 30))
@@ -100,11 +105,11 @@ export function SearchPage() {
     }
   }, [mode])
 
-  const runPhotoSearch = async (url: string) => {
+  const runPhotoSearch = async (url: string, within = kinds) => {
     setPhotoMatches([])
     setPhotoBusy(true)
     try {
-      const r = await call(zeus.photos.search({ dataUrl: url, kinds }))
+      const r = await call(zeus.photos.search({ dataUrl: url, kinds: within }))
       setPhotoMatches(r.matches)
     } catch (e) {
       toastError('Image search failed', e instanceof Error ? e.message : undefined)
@@ -113,15 +118,17 @@ export function SearchPage() {
     }
   }
 
-  const onPhotoFile = async (file: File | undefined) => {
+  const onPhotoFile = async (file: File | undefined, within = kinds) => {
     if (!file) return
     try {
       const url = await fileToDataUrl(file, 512, 0.85)
-      setPreview(URL.createObjectURL(file))
+      setPreview(url)
       setDataUrl(url)
-      await runPhotoSearch(url)
+      await runPhotoSearch(url, within)
       try {
-        const payload = await decodeQr(url)
+        // Read codes from the original: small ones do not survive the downscale.
+        const original = URL.createObjectURL(file)
+        const payload = await decodeQr(original).finally(() => URL.revokeObjectURL(original))
         setQr(payload)
         setQrDocs(payload ? await call(zeus.photos.docSearch(payload.slice(0, 120))) : [])
       } catch {
@@ -142,14 +149,15 @@ export function SearchPage() {
   const { data: saved, reload: reloadSaved } = useAsync(() => call(zeus.search.saved()), [])
   const { data: recent, reload: reloadRecent } = useAsync(() => call(zeus.search.recent()), [])
 
-  const run = async (text: string, targetPage = 1) => {
+  const run = async (text: string, targetPage = 1, m: Mode = mode) => {
     const q = text.trim()
     if (!q) return
     setSearching(true)
     setPage(targetPage)
-    setSearchParams({ q }, { replace: true })
+    lastRun.current = `${m}|${q}`
+    setSearchParams(m === 'text' ? { q } : { q, mode: m }, { replace: true })
     try {
-      if (mode === 'documents') {
+      if (m === 'documents') {
         const hits = await call(zeus.photos.docSearch(q))
         setDocs(hits)
         setResult(null)
@@ -158,25 +166,28 @@ export function SearchPage() {
         setDocStatus({ done: st.done, pending: st.queued + st.processing, failed: st.failed })
         return
       }
-      if (mode === 'semantic') {
+      if (m === 'semantic') {
         const hits = await call(zeus.nlp.semantic(q))
         const resolved = await Promise.all(
           hits.map(async (h) => {
             try {
               const d = await call(zeus.profiles.get(h.profileId))
-              return { h, d }
+              return { ...h, name: d.basic.fullName, code: d.profileCode, avatar: d.avatar }
             } catch {
               return null
             }
           }),
         )
-        void resolved
-        setSemantic(hits)
+        setSemantic(resolved.filter((r) => r !== null))
         setResult(null)
         return
       }
-      const r = await call(zeus.search.query({ text: q, page: targetPage, pageSize: 50 }))
+      const [r, mentions] = await Promise.all([
+        call(zeus.search.query({ text: q, page: targetPage, pageSize: 50 })),
+        call(zeus.photos.docSearch(q)).catch(() => []),
+      ])
       setResult(r)
+      setDocs(mentions)
       setSemantic([])
       void reloadRecent()
     } catch (e) {
@@ -187,16 +198,33 @@ export function SearchPage() {
   }
 
   useEffect(() => {
-    const q = searchParams.get('q')
-    if (q && q.trim()) void run(q)
+    const image = takeHandoff()
+    if (!image) return
+    const everywhere = ['attachment', 'gallery', 'avatar'] as const
+    setMode('photos')
+    setKinds([...everywhere])
+    void onPhotoFile(dataUrlToFile(image.name, image.dataUrl), [...everywhere])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Follows the address, so the top bar and links also work while this page is open.
+  const urlQuery = searchParams.get('q')?.trim() ?? ''
+  const urlMode = modeOf(searchParams.get('mode'))
   useEffect(() => {
-    if (scanRef.current && searching) {
-      gsap.fromTo(scanRef.current, { opacity: 0 }, { opacity: 1, duration: 0.15 })
-    }
-  }, [searching])
+    if (!urlQuery || lastRun.current === `${urlMode}|${urlQuery}`) return
+    setQuery(urlQuery)
+    setMode(urlMode)
+    if (urlMode !== 'photos') void run(urlQuery, 1, urlMode)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlQuery, urlMode])
+
+  const switchMode = (m: Mode) => {
+    setMode(m)
+    setResult(null)
+    setDocs([])
+    setSemantic([])
+    if (m !== 'photos' && query.trim()) void run(query, 1, m)
+  }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -225,13 +253,13 @@ export function SearchPage() {
         <h1 className="mt-1 font-condensed text-4xl font-bold leading-none tracking-tight text-vault-text">ASK THE<br /><span className="text-vault-red">ARCHIVE</span></h1>
 
         <form onSubmit={submit} className="relative mt-4">
-          <div ref={scanRef} className="pointer-events-none absolute inset-x-0 top-0 h-full overflow-hidden opacity-0">
+          <div className={`pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-150 ${searching || photoBusy ? 'opacity-100' : 'opacity-0'}`}>
             <div className="scan-sweep h-full w-24 bg-gradient-to-r from-transparent via-vault-red/25 to-transparent" />
           </div>
           <input
             ref={inputRef}
             autoFocus
-            className="vault-input h-14 w-full border-vault-red/20 px-4 font-mono text-[12.5px]"
+            className="vault-input h-14 w-full border-vault-red/20 pl-4 pr-14 font-mono text-[12.5px]"
             placeholder="Find everyone from Texas who works in technology…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -242,11 +270,11 @@ export function SearchPage() {
           </button>
         </form>
 
-        <div className="mt-3 flex gap-1.5">
-          <button onClick={() => setMode('text')} className={`px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'text' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Text + NLP</button>
-          <button onClick={() => setMode('semantic')} className={`px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'semantic' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Semantic</button>
-          <button onClick={() => setMode('documents')} className={`px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'documents' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Documents (OCR)</button>
-          <button onClick={() => setMode('photos')} className={`px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'photos' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Photos</button>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <button aria-pressed={mode === 'text'} onClick={() => switchMode('text')} className={`whitespace-nowrap px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'text' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Text + NLP</button>
+          <button aria-pressed={mode === 'semantic'} onClick={() => switchMode('semantic')} className={`whitespace-nowrap px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'semantic' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Semantic</button>
+          <button aria-pressed={mode === 'documents'} onClick={() => switchMode('documents')} className={`whitespace-nowrap px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'documents' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Documents (OCR)</button>
+          <button aria-pressed={mode === 'photos'} onClick={() => switchMode('photos')} className={`whitespace-nowrap px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'photos' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Photos</button>
           {mode === 'documents' && (
             <button className="px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] text-vault-text2 hover:text-vault-text" onClick={() => void call(zeus.photos.ocrAll()).then((r) => toastOk('OCR queued', `${r.queued} document(s) queued`)).catch((e) => toastError('OCR failed', e instanceof Error ? e.message : undefined))}>
               OCR all attachments
@@ -322,10 +350,10 @@ export function SearchPage() {
         </div>
         <div className="vault-scroll min-h-0 flex-1 overflow-auto">
           {searching && (
-            <div className="flex h-full flex-col items-center justify-center gap-3">
-              <Scan size={28} strokeWidth={1.25} className="animate-pulse text-vault-red" />
-              <div className="font-mono text-[10px] uppercase tracking-[0.4em] text-vault-muted">Scanning archive…</div>
-            </div>
+            <ScanLoader
+              className="h-full min-h-64"
+              steps={mode === 'documents' ? ['Reading the scans', 'Matching document text'] : mode === 'semantic' ? ['Reading the question', 'Comparing meaning', 'Ranking dossiers'] : ['Reading the question', 'Searching dossiers', 'Searching documents']}
+            />
           )}
           {!searching && mode === 'photos' && (
             <div className="p-4">
@@ -339,7 +367,10 @@ export function SearchPage() {
                 }}
               >
                 {preview ? (
-                  <img src={preview} alt="Query photo" className="max-h-36 object-contain" />
+                  <span className="relative block overflow-hidden">
+                    <img src={preview} alt="Query photo" className="max-h-36 object-contain" />
+                    {photoBusy && <ScanBeam />}
+                  </span>
                 ) : (
                   <>
                     <ImageIcon size={20} className="text-vault-muted" />
@@ -378,12 +409,13 @@ export function SearchPage() {
                     <div className="mt-2">
                       <div className="font-mono text-[8px] uppercase tracking-[0.2em] text-vault-muted">Documents mentioning this code</div>
                       {qrDocs.map((d) => (
-                        <a key={d.attachmentId} href={`#/profiles/${d.profileId}`} className="mt-1 block font-mono text-[9px] text-vault-text2 hover:text-vault-text">{d.name} — {d.snippet.slice(0, 90)}</a>
+                        <a key={d.attachmentId} href={`#${mediaLink(d.profileId, d.attachmentId)}`} className="mt-1 block font-mono text-[9px] text-vault-text2 hover:text-vault-text">{d.name} — {d.snippet.slice(0, 90)}</a>
                       ))}
                     </div>
                   )}
                 </div>
               )}
+              {photoBusy && <ScanLoader className="py-8" size={72} steps={['Reading the photo', 'Comparing pictures', 'Ranking matches']} />}
               {photoMatches.length > 0 && (
                 <div className="mt-4 space-y-2">
                   {photoMatches.map((m) => (
@@ -398,7 +430,7 @@ export function SearchPage() {
                         <div className="font-mono text-[8px] text-vault-muted">{m.score.toFixed(1)}% · phash {m.phashSim} · color {m.histSim}</div>
                       </div>
                       <button className="vault-btn !px-2 !py-1 font-mono text-[8px]" onClick={() => setCompare({ match: m })}>COMPARE</button>
-                      <button className="vault-btn !px-2 !py-1 font-mono text-[8px]" onClick={() => navigate(`/profiles/${m.profileId}`)}>OPEN</button>
+                      <button className="vault-btn !px-2 !py-1 font-mono text-[8px]" onClick={() => navigate(mediaLink(m.profileId, m.imageId))}>OPEN</button>
                     </div>
                   ))}
                 </div>
@@ -408,14 +440,14 @@ export function SearchPage() {
               )}
             </div>
           )}
-          {!searching && !result && docs.length > 0 && (
-            <div className="p-4">
+          {!searching && (mode === 'documents' || (mode === 'text' && result)) && docs.length > 0 && (
+            <div className={`p-4 ${mode === 'text' ? 'max-h-56 overflow-y-auto border-b border-vault-border-soft' : ''}`}>
               <div className="micro-label mb-2">
-                OCR matches{docStatus ? ` · ${docStatus.done} scanned · ${docStatus.pending} pending · ${docStatus.failed} failed` : ''}
+                {docs.length} document(s) mention this{mode === 'documents' && docStatus ? ` · ${docStatus.done} scanned · ${docStatus.pending} pending · ${docStatus.failed} failed` : ''}
               </div>
               <div className="space-y-1.5">
                 {docs.map((d) => (
-                  <button key={d.attachmentId} onClick={() => navigate(`/profiles/${d.profileId}`)} className="w-full border border-white/[0.07] bg-white/[0.02] px-3 py-2 text-left transition-colors hover:border-vault-red/40">
+                  <button key={d.attachmentId} onClick={() => navigate(mediaLink(d.profileId, d.attachmentId))} className="w-full border border-white/[0.07] bg-white/[0.02] px-3 py-2 text-left transition-colors hover:border-vault-red/40">
                     <div className="font-mono text-[10px] text-vault-text">{d.name}</div>
                     <div className="mt-0.5 line-clamp-2 font-mono text-[9px] text-vault-muted">…{d.snippet}…</div>
                   </button>
@@ -429,7 +461,11 @@ export function SearchPage() {
               <div className="space-y-1.5">
                 {semantic.map((s) => (
                   <button key={s.profileId} onClick={() => navigate(`/profiles/${s.profileId}`)} className="flex w-full items-center justify-between border border-white/[0.07] bg-white/[0.02] px-3 py-2 text-left transition-colors hover:border-vault-red/40">
-                    <span className="font-mono text-[10px] text-vault-text2">{s.profileId.slice(0, 8)}…</span>
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Avatar src={s.avatar} name={s.name} size={26} />
+                      <span className="truncate text-[12px] text-vault-text">{s.name}</span>
+                      <span className="font-mono text-[10px] text-vault-muted">{s.code}</span>
+                    </span>
                     <span className="font-mono text-[11px] font-bold text-vault-red">{s.score.toFixed(1)}%</span>
                   </button>
                 ))}
@@ -444,7 +480,7 @@ export function SearchPage() {
               showSelect={false}
             />
           )}
-          {!searching && !result && (
+          {!searching && !result && mode !== 'photos' && docs.length === 0 && semantic.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
               <Scan size={36} strokeWidth={1} className="text-vault-muted" />
               <div className="font-mono text-[10px] uppercase tracking-[0.4em] text-vault-muted">The archive awaits your query</div>
@@ -480,7 +516,7 @@ export function SearchPage() {
                 <span className="font-mono text-[10px] text-vault-text2">{compare.match.label} · <span className="text-vault-red">{compare.match.score.toFixed(1)}%</span></span>
                 <span className="flex gap-2">
                   <button className="vault-btn vault-btn-ghost" onClick={() => setCompare(null)}>Close</button>
-                  <button className="vault-btn vault-btn-primary" onClick={() => navigate(`/profiles/${compare.match.profileId}`)}>Open dossier</button>
+                  <button className="vault-btn vault-btn-primary" onClick={() => navigate(mediaLink(compare.match.profileId, compare.match.imageId))}>Open dossier</button>
                 </span>
               </div>
             </div>

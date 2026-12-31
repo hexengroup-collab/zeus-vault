@@ -2,7 +2,7 @@ import { FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import { VaultMark } from '@/components/VaultMark'
-import gsap from 'gsap'
+import { gsap } from 'gsap'
 import { useEffect, useRef } from 'react'
 import { call, zeus } from '@/lib/api'
 import { useSession } from '@/stores/session'
@@ -180,10 +180,23 @@ function Schematic() {
       <line x1="0" y1="360" x2="720" y2="360" stroke="rgba(255,255,255,0.045)" />
       <line x1="104" y1="104" x2="616" y2="616" stroke="rgba(255,255,255,0.03)" />
       <line x1="616" y1="104" x2="104" y2="616" stroke="rgba(255,255,255,0.03)" />
+      <defs>
+        <linearGradient id="zv-sweep" x1="360" y1="360" x2="500" y2="140" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#E34B64" stopOpacity="0.05" />
+          <stop offset="1" stopColor="#E34B64" stopOpacity="0.3" />
+        </linearGradient>
+      </defs>
+      <g className="zv-radar">
+        <path d="M360 360 360 100A260 260 0 0 1 543.8 176.2Z" fill="url(#zv-sweep)" />
+        <line x1="360" y1="360" x2="543.8" y2="176.2" stroke="#E34B64" strokeOpacity="0.7" />
+      </g>
+      {[[452, 268, 0], [300, 470, 3.5], [500, 430, 1.75], [262, 250, 5.25]].map(([x, y, at]) => (
+        <circle key={at} className="zv-ping" style={{ animationDelay: `${at}s` }} cx={x} cy={y} r="9" stroke="#E34B64" strokeWidth="1.5" />
+      ))}
       <circle cx="360" cy="360" r="3.5" fill="#E34B64" />
       <circle cx="360" cy="360" r="14" stroke="#E34B64" strokeOpacity="0.4" />
-      <text x="372" y="330" fill="rgba(255,255,255,0.25)" fontSize="9" fontFamily="'IBM Plex Mono'" letterSpacing="2">51.5072° N</text>
-      <text x="372" y="412" fill="rgba(255,255,255,0.25)" fontSize="9" fontFamily="'IBM Plex Mono'" letterSpacing="2">0.1276° W</text>
+      <text x="372" y="330" fill="rgba(255,255,255,0.25)" fontSize="9" fontFamily="'Atkinson Hyperlegible Mono'" letterSpacing="2">{`23°45'21.6"N`}</text>
+      <text x="372" y="412" fill="rgba(255,255,255,0.25)" fontSize="9" fontFamily="'Atkinson Hyperlegible Mono'" letterSpacing="2">{`90°22'02.6"E`}</text>
     </svg>
   )
 }

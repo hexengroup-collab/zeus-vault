@@ -5,7 +5,6 @@ import { Db } from '../src/main/db/sqlite'
 import { migrate } from '../src/main/db/schema'
 import { SettingsService } from '../src/main/services/settings'
 import { AuditService } from '../src/main/services/audit'
-import { AuthService } from '../src/main/services/auth'
 import { ProfilesService } from '../src/main/services/profiles'
 import { CategoriesService } from '../src/main/services/categories'
 import { NlpService } from '../src/main/services/nlp'
@@ -19,7 +18,6 @@ function makeCtx() {
   migrate(db)
   const settings = new SettingsService(db)
   const audit = new AuditService(db)
-  new AuthService(db, audit, settings)
   const profiles = new ProfilesService(db, audit, settings, randomBytes(32))
   const categories = new CategoriesService(db, audit)
   categories.seedDefaults('test')
@@ -63,6 +61,17 @@ describe('nlp search resilience', () => {
     const r = search.search('people from Bangladesh who work in technology', 1, 50, admin)
     expect(r.interpretation.filters.country).toBe('BD')
     expect(r.interpretation.filters.industry).toBeTruthy()
+  })
+
+  it('does not read ordinary words as US states', () => {
+    const { search, admin } = makeCtx()
+    const filters = (q: string) => search.search(q, 1, 50, admin).interpretation.filters
+    expect(filters('people who work in technology')).toMatchObject({ industry: 'Technology' })
+    expect(filters('people who work in technology').location).toBeUndefined()
+    expect(filters('show me engineers or designers').location).toBeUndefined()
+    expect(filters('people from Gary, in').location).toBe('Indiana')
+    expect(filters('engineers in IN').location).toBe('Indiana')
+    expect(filters('engineers in TX').location).toBe('Texas')
   })
 
   it('translates user aliases into canonical search terms', () => {

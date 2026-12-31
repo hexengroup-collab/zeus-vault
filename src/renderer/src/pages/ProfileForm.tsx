@@ -210,11 +210,10 @@ export function ProfileForm({ mode }: { mode: 'create' | 'edit' }) {
   const captureGeom = async (dataUrl: string | null | undefined, profileId: string) => {
     if (!dataUrl) return
     try {
-      const { captureDescriptor, captureGeometry } = await import('@/lib/facefinder')
-      const desc = await captureDescriptor(dataUrl)
-      if (desc) await call(zeus.photos.saveDesc({ profileId, desc, kind: 'avatar' }))
-      const geom = await captureGeometry(dataUrl)
-      if (geom) await call(zeus.photos.saveGeom({ profileId, geom, kind: 'avatar' }))
+      const { captureFace } = await import('@/lib/facefinder')
+      const face = await captureFace(dataUrl)
+      if (face?.desc) await call(zeus.photos.saveDesc({ profileId, desc: face.desc, kind: 'avatar' }))
+      if (face?.geom) await call(zeus.photos.saveGeom({ profileId, geom: face.geom, kind: 'avatar' }))
     } catch {
       /* capture optional */
     }

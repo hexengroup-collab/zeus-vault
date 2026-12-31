@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, LogOut } from 'lucide-react'
 import { VaultMark } from '@/components/VaultMark'
-import gsap from 'gsap'
+import { gsap } from 'gsap'
 import { useNavigate } from 'react-router-dom'
 import { call, zeus } from '@/lib/api'
 import { useSession } from '@/stores/session'
@@ -59,7 +59,7 @@ export function Unlock() {
           <div className="mx-auto flex h-11 w-11 items-center justify-center">
             <VaultMark size={44} />
           </div>
-          <div className="micro-label mt-5">Vault Locked - Inactivity Timeout</div>
+          <div className="micro-label mt-5">Vault locked</div>
           <h1 className="mt-1.5 font-condensed text-4xl font-semibold tracking-wide text-vault-text">SESSION SEALED</h1>
           {user && (
             <div className="mt-5 flex items-center justify-center gap-3">

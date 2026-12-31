@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { ZeusApi } from '../shared/api'
 
 const invoke = <T>(channel: string) => (payload?: unknown) =>
@@ -69,6 +69,10 @@ const api: ZeusApi = {
     saveDesc: (payload) => ipcRenderer.invoke('photos:saveDesc', payload),
     inherit: (payload) => ipcRenderer.invoke('photos:inherit', payload),
     saveFace: (payload) => ipcRenderer.invoke('photos:saveFace', payload),
+    docText: (attachmentId) => ipcRenderer.invoke('docs:text', attachmentId),
+    idMatch: (payload) => ipcRenderer.invoke('id:match', payload),
+    idScan: (payload) => ipcRenderer.invoke('id:scan', payload),
+    idApply: (payload) => ipcRenderer.invoke('id:apply', payload),
     docStatus: () => ipcRenderer.invoke('docs:status'),
     ocrAll: () => ipcRenderer.invoke('docs:ocrAll'),
     docSearch: (text) => ipcRenderer.invoke('docs:search', text),
@@ -119,6 +123,8 @@ const api: ZeusApi = {
     list: () => ipcRenderer.invoke('backup:list'),
     delete: (id) => ipcRenderer.invoke('backup:delete', id),
     restore: (id) => ipcRenderer.invoke('backup:restore', id),
+    exportPortable: (passphrase) => ipcRenderer.invoke('backup:exportPortable', passphrase),
+    restorePortable: (passphrase) => ipcRenderer.invoke('backup:restorePortable', passphrase),
   },
   b2b: {
     list: (query) => ipcRenderer.invoke('b2b:list', query),
@@ -136,6 +142,7 @@ const api: ZeusApi = {
     verifyAudit: () => ipcRenderer.invoke('security:verifyAudit'),
   },
   window: {
+    setZoom: (factor) => webFrame.setZoomFactor(Math.min(1.3, Math.max(0.85, Number(factor) || 1))),
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:maximize'),
     close: () => ipcRenderer.invoke('window:close'),
@@ -152,7 +159,7 @@ const api: ZeusApi = {
     setEnabled: (enabled) => ipcRenderer.invoke('mcp:setEnabled', enabled),
   },
   apikeys: {
-    generate: (label) => ipcRenderer.invoke('apikeys:generate', label),
+    generate: (options) => ipcRenderer.invoke('apikeys:generate', options),
     list: () => ipcRenderer.invoke('apikeys:list'),
     revoke: (id) => ipcRenderer.invoke('apikeys:revoke', id),
   },

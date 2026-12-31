@@ -9,6 +9,7 @@ import {
   Fingerprint,
   Globe2,
   Home,
+  IdCard,
   Layers,
   Lock,
   NotebookPen,
@@ -40,6 +41,7 @@ const INTELLIGENCE: NavItem[] = [
   { to: '/profiles/new', label: 'Create Profile', icon: PlusCircle },
   { to: '/search', label: 'Global Search', icon: Search },
   { to: '/person-finder', label: 'Person Finder', icon: UserSearch },
+  { to: '/id-scan', label: 'Scan ID', icon: IdCard },
   { to: '/categories', label: 'Categories', icon: Archive },
   { to: '/countries', label: 'Countries', icon: Globe2 },
   { to: '/favorites', label: 'Favorites', icon: Star },
@@ -72,8 +74,8 @@ export function Sidebar() {
           active ? 'bg-white/[0.045] text-vault-text' : 'text-vault-text2 hover:bg-white/[0.025] hover:text-vault-text'
         }`}
       >
-        <span className={`absolute left-0 top-0 h-full w-[2px] ${active ? 'bg-vault-red' : 'bg-transparent'}`} />
-        <Icon size={13} strokeWidth={1.6} className={active ? 'text-vault-red' : 'text-vault-muted group-hover:text-vault-text2'} />
+        <span className={`absolute left-0 top-0 h-full w-[2px] ${active ? 'zv-marker bg-vault-red' : 'bg-transparent'}`} />
+        <Icon size={13} strokeWidth={1.6} className={`zv-nav-icon ${active ? 'text-vault-red' : 'text-vault-muted group-hover:text-vault-text2'}`} />
         <span className="font-medium">{nav.label}</span>
         <ChevronRight size={11} className={`ml-auto transition-opacity ${active ? 'opacity-40' : 'opacity-0 group-hover:opacity-40'}`} />
       </NavLink>

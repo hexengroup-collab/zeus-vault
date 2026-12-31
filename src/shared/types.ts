@@ -172,6 +172,9 @@ export interface CustomField {
   type: 'text' | 'number' | 'date' | 'url' | 'secret'
 }
 
+/** 'print' stays within five pages; 'digital' holds everything. */
+export type DossierPdfMode = 'print' | 'digital'
+
 export interface SocialLink {
   id?: string
   label: string
@@ -398,6 +401,8 @@ export interface AppSettings {
   exportSensitiveDefault: boolean
   backupRetention: number
   mcpEnabled: boolean
+  /** API keys keep working while the vault is locked. */
+  mcpKeysWhileLocked: boolean
   mcpPort: number
   exportFolderPreset: FolderPreset
   backupFolderPreset: FolderPreset
@@ -425,6 +430,62 @@ export interface PhotoMatch {
   faceDetected: boolean
   label: string
   image: string | null
+  imageId: string | null
+}
+
+export type IdFieldKey = 'fullName' | 'dob' | 'gender' | 'nationality' | 'documentNumber' | 'issueDate' | 'expiryDate' | 'street' | 'city' | 'state' | 'postalCode' | 'country'
+
+export interface IdField {
+  key: IdFieldKey
+  label: string
+  value: string
+  confidence: 'certain' | 'inferred' | 'uncertain'
+}
+
+export interface IdDocument {
+  type: 'passport' | 'id_card' | 'driver_license' | 'unknown'
+  /** All check digits of the machine-readable zone agree. */
+  mrzVerified: boolean
+  fields: IdField[]
+}
+
+/** At or above this score a document belongs to the matched dossier: no second one is created. */
+export const ID_SAME_PERSON = 90
+
+export interface IdMatch {
+  profileId: string
+  name: string
+  code: string
+  avatar: string | null
+  score: number
+  reasons: string[]
+}
+
+export interface IdScanResult extends IdDocument {
+  /** Clockwise turn that makes each image upright. */
+  angles: number[]
+}
+
+export interface IdApplyInput {
+  /** Update this dossier, or create a new one when empty. */
+  profileId?: string | null
+  type: IdDocument['type']
+  fields: { key: IdFieldKey; value: string }[]
+  images: { name: string; dataUrl: string }[]
+  /** Which image shows the face, with its descriptor. */
+  face?: { image: number; desc: number[] } | null
+  avatar?: string | null
+  /** The user checked the matches and says this is another person. */
+  separate?: boolean
+}
+
+export interface IdApplyResult {
+  profileId: string
+  name: string
+  created: boolean
+  changes: number
+  /** Why an existing dossier was updated although a new one was asked for. */
+  matched: string[] | null
 }
 
 export interface NlpAlias {
@@ -617,7 +678,20 @@ export interface BackupEntry {
   status: string
 }
 
+export interface ApiKeyOptions {
+  label?: string
+  /** 'read' keys cannot change anything. */
+  scope?: 'read' | 'write'
+  /** Lets the key read stored passwords and recovery information. */
+  allowSecrets?: boolean
+  /** Days until the key stops working; empty means it does not expire. */
+  expiresInDays?: number | null
+}
+
 export interface ApiKeyListItem {
+  scope: 'read' | 'write'
+  allowSecrets: boolean
+  expiresAt: string | null
   id: string
   label: string
   hint: string
@@ -652,6 +726,8 @@ export interface SetupStatus {
   hasUsers: boolean
   encryptionAvailable: boolean
   osKeychain: boolean
+  /** Set when a vault exists on this computer but cannot be opened. */
+  openError: string | null
 }
 
 export interface SetupInput {

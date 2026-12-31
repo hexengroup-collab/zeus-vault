@@ -1,3 +1,4 @@
+import { jsString } from './js-string.mjs'
 // Verifies API key revocation takes effect immediately.
 const TARGET = 'http://127.0.0.1:9222'
 async function getTargets() {
@@ -36,6 +37,6 @@ async function callTool(name, args, token) {
   return res.status
 }
 console.log('call with temp key:', await callTool('dashboard_overview', {}, tempKey))
-console.log('revoke:', await evalIn(`window.zeus.apikeys.revoke(${JSON.stringify(keyId)}).then(r => JSON.stringify(r))`))
+console.log('revoke:', await evalIn(`window.zeus.apikeys.revoke(${jsString(keyId)}).then(r => JSON.stringify(r))`))
 console.log('call with revoked key:', await callTool('dashboard_overview', {}, tempKey))
 process.exit(0)
