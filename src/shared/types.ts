@@ -446,6 +446,9 @@ export interface IdDocument {
   fields: IdField[]
 }
 
+/** At or above this score a document belongs to the matched dossier: no second one is created. */
+export const ID_SAME_PERSON = 90
+
 export interface IdMatch {
   profileId: string
   name: string
@@ -469,6 +472,17 @@ export interface IdApplyInput {
   /** Which image shows the face, with its descriptor. */
   face?: { image: number; desc: number[] } | null
   avatar?: string | null
+  /** The user checked the matches and says this is another person. */
+  separate?: boolean
+}
+
+export interface IdApplyResult {
+  profileId: string
+  name: string
+  created: boolean
+  changes: number
+  /** Why an existing dossier was updated although a new one was asked for. */
+  matched: string[] | null
 }
 
 export interface NlpAlias {

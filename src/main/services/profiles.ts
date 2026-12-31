@@ -916,6 +916,20 @@ export class ProfilesService {
       events.push({ profileId: id, section: f.section, field: f.field, label: f.label, oldValue: prev || null, newValue: f.value || null, action: 'FIELD_UPDATED', actor, at: now })
       auditEvents.push({ field: f.key, label: f.label, oldValue: prev || null, newValue: f.value || null })
     }
+    // Custom fields are matched by label. Values the user encrypted stay out of the history.
+    const stored = new Map(this.db.all<{ label: string; value: string; value_enc: number }>('SELECT label, value, value_enc FROM profile_custom_fields WHERE profile_id = ?', [id]).map((r) => [r.label, r]))
+    const fields = new Map(input.custom.fields.filter((f) => f.label.trim()).map((f) => [f.label.trim().slice(0, 120), f]))
+    for (const label of new Set([...stored.keys(), ...fields.keys()])) {
+      const was = stored.get(label)
+      const is = fields.get(label)
+      const old = was?.value_enc ? decryptField(was.value, this.fieldKey) : was?.value ?? ''
+      if (old === (is?.value ?? '')) continue
+      const hidden = !!was?.value_enc || is?.type === 'secret'
+      const show = (v: string) => (v ? (hidden ? '[encrypted]' : v) : null)
+      const change = { label, oldValue: show(old), newValue: show(is?.value ?? '') }
+      events.push({ profileId: id, section: 'custom', field: label, ...change, action: 'FIELD_UPDATED', actor, at: now })
+      auditEvents.push({ field: `custom.${label}`, ...change })
+    }
     if (passwordChanged) {
       events.push({ profileId: id, section: 'account', field: 'password', label: 'Account Password', oldValue: 'set', newValue: 'set', action: 'FIELD_UPDATED', actor, at: now })
       auditEvents.push({ field: 'account.password', label: 'Account Password', oldValue: '[changed]', newValue: '[changed]' })

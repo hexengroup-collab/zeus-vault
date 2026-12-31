@@ -9,7 +9,8 @@
 ### Scan ID
 
 - **Reads passports, driver licences and ID cards on your device**: the face, name, date of birth, sex, nationality, document number, dates and address. The machine-readable zone is checked against its own check digits. The front and back can be scanned together, also when photographed sideways.
-- **Finds who it belongs to** by document number, name, date of birth and face, and shows the reasons. You review every field first. Updating a match fills in blanks by itself; a value that differs from the record is only replaced if you tick it, and the old value stays in the field history.
+- **Finds who it belongs to** by document number, name, date of birth and face, and shows the reasons. You review every field first.
+- **No duplicates**: if the person is already on file, that dossier is updated instead of creating a second one, also when the scan comes from an agent. Newer details such as an address or document number replace the old ones, which stay in the field history. The name and date of birth only change if you tick them. People who only share a name stay separate, and scanning the same picture again does not attach it twice.
 - **Everything is searchable**: document numbers (with or without spaces), addresses, dates, company and custom fields now work in Global Search. Encrypted fields are never indexed.
 
 ### Full database encryption

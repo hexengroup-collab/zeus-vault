@@ -503,7 +503,7 @@ Shipped in 1.2.0:
 
 - **Full database encryption — live.** Existing vaults are converted automatically the first time they are opened.
 - **Safer agent access — live.** Per-key limits, blocked website requests, and new ID card and document tools.
-- **Scan ID — live.** Face and fields from passports, licences and ID cards, matched to dossiers and searchable.
+- **Scan ID — live.** Face and fields from passports, licences and ID cards, matched to dossiers and searchable. Someone already on file is updated, never duplicated.
 - **Media viewer — live.** Images and documents link to similar photos, face search and ID reading.
 - **Recovery backup — live.** Passphrase-protected file that restores the vault on another computer.
 

@@ -742,18 +742,19 @@ export class McpLayer {
     })
 
     server.registerTool('id_card_apply', {
-      description: 'Save fields from id_card_scan to a profile. Send the scanned images too, they are kept with the profile. Give profileId to update that person; leave it out to create a new profile. Confirm the match with the user first.',
+      description: 'Save fields from id_card_scan to a profile. Send the scanned images too, they are kept with the profile. Give profileId to update that person; leave it out for a new person. If the document clearly belongs to someone already stored, that profile is updated instead of creating a duplicate, and the answer says why. Set separate only when the user says it is a different person.',
       inputSchema: {
         profileId: z.string().optional(),
         type: z.enum(ID_TYPES),
         fields: z.array(z.object({ key: z.enum(ID_FIELDS), value: z.string().max(500) })).min(1).max(40),
+        separate: z.boolean().optional(),
         images: z.array(z.object({ name: z.string().max(200), dataUrl: z.string().min(10) })).min(1).max(2),
       },
     }, async (args) => {
       try {
         const actor = this.actorWithGate('standard', principal)
         const profileId = args.profileId ? this.resolveId(profiles, args.profileId) : null
-        return this.text(ctx.idscan!.apply({ ...args, profileId, images: args.images } satisfies IdApplyInput, actor))
+        return this.text(await ctx.idscan!.apply({ ...args, profileId, images: args.images } satisfies IdApplyInput, actor))
       } catch (e) { return this.err(e) }
     })
 

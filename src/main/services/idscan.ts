@@ -1,7 +1,8 @@
 // Identity document scanning: read the card, find who it belongs to, then
 // create or update that dossier. Nothing is written until apply() is called.
 import { COUNTRIES } from '../../shared/countries'
-import type { CustomField, IdApplyInput, IdDocument, IdFieldKey, IdMatch, IdScanResult, ProfileDetail, ProfileInput } from '../../shared/types'
+import { ID_SAME_PERSON } from '../../shared/types'
+import type { CustomField, IdApplyInput, IdApplyResult, IdDocument, IdFieldKey, IdMatch, IdScanResult, ProfileDetail, ProfileInput } from '../../shared/types'
 import type { Db } from '../db/sqlite'
 import { AppError } from '../lib/errors'
 import { parseIdDocument } from '../nlp/idcard'
@@ -42,6 +43,8 @@ function checkImages<T>(images: T[]): T[] {
 }
 
 export class IdScanService {
+  private queue: Promise<unknown> = Promise.resolve()
+
   constructor(
     private db: Db,
     private docs: DocsService,
@@ -63,6 +66,7 @@ export class IdScanService {
     const number = compact(value('documentNumber'))
     const name = nameKey(value('fullName'))
     const dob = value('dob')
+    const street = compact(value('street'))
 
     const numbers = new Set<string>()
     if (number.length >= 5) {
@@ -73,26 +77,29 @@ export class IdScanService {
     const faces = new Map((desc?.length ? await this.photos.matchFace('', null, desc) : []).filter((f) => f.distance !== null).map((f) => [f.profileId, f.score]))
 
     const out: IdMatch[] = []
-    for (const p of this.db.all<{ id: string; full_name: string; dob: string; profile_code: string }>('SELECT id, full_name, dob, profile_code FROM profiles WHERE deleted_at IS NULL')) {
+    for (const p of this.db.all<{ id: string; full_name: string; dob: string; profile_code: string; street: string | null }>('SELECT p.id, p.full_name, p.dob, p.profile_code, a.street FROM profiles p LEFT JOIN profile_addresses a ON a.profile_id = p.id WHERE p.deleted_at IS NULL')) {
       const reasons: string[] = []
       const own = nameKey(p.full_name)
       const exact = !!name && own === name
       const near = !exact && name.length >= 8 && Math.abs(own.length - name.length) <= 2 && editDistance(own, name) <= 2
+      const named = exact || near
       const sameDob = !!dob && p.dob === dob
       const otherDob = !!dob && !!p.dob && p.dob !== dob
+      const sameStreet = street.length >= 8 && compact(p.street ?? '') === street
       const face = faces.get(p.id) ?? 0
       let score = 0
       if (numbers.has(p.id)) reasons.push('Same document number')
       if (exact) reasons.push('Same name')
       if (near) reasons.push('Similar name')
       if (sameDob) reasons.push('Same date of birth')
+      if (sameStreet && named) reasons.push('Same address')
       if (face >= 85) reasons.push('Same face')
       else if (face >= 70) reasons.push('Similar face')
-      const named = exact || near
       if (numbers.has(p.id)) score = 100
       else if (named && sameDob) score = exact ? 95 : 90
       else if (named && face >= 85) score = 92
       else if (sameDob && face >= 85) score = 90
+      else if (exact && sameStreet) score = 90
       else if (face >= 85) score = 80
       else if (exact) score = 60
       else if (face >= 70) score = 55
@@ -109,8 +116,18 @@ export class IdScanService {
       .map((m) => ({ ...m, avatar: this.profiles.getAvatar(m.profileId) }))
   }
 
-  /** Writes the reviewed fields, keeps the scans as attachments and stores the face as a reference. */
-  apply(payload: IdApplyInput, actor: Actor): { profileId: string; created: boolean; changes: number } {
+  /**
+   * Writes the reviewed fields, keeps the scans as attachments and stores the
+   * face as a reference. One document is saved at a time, so two quick saves of
+   * the same card cannot both create a dossier.
+   */
+  apply(payload: IdApplyInput, actor: Actor): Promise<IdApplyResult> {
+    const run = this.queue.then(() => this.save(payload, actor))
+    this.queue = run.catch(() => undefined)
+    return run
+  }
+
+  private async save(payload: IdApplyInput, actor: Actor): Promise<IdApplyResult> {
     const images = checkImages(payload?.images).map((i) => ({ name: String(i.name ?? '').slice(0, 200) || 'id-document', dataUrl: String(i.dataUrl ?? ''), mime: checkImage(String(i.dataUrl ?? '')) }))
     const values = new Map<IdFieldKey, string>()
     for (const f of payload.fields ?? []) {
@@ -122,26 +139,34 @@ export class IdScanService {
     const type = payload.type in TYPE_LABEL ? payload.type : 'unknown'
     const face = payload.face && Array.isArray(payload.face.desc) && payload.face.desc.length === 128 && payload.face.desc.every(Number.isFinite) && images[payload.face.image] ? payload.face : null
 
+    // A new dossier is only for someone who is not on file yet, whoever asks for it.
+    let same: IdMatch | undefined
+    if (!payload.profileId) {
+      const [best] = await this.match({ fields: [...values].map(([key, value]) => ({ key, value })), desc: face?.desc })
+      // Even a person said to be someone else cannot have the same document.
+      if (best && best.score >= (payload.separate ? 100 : ID_SAME_PERSON)) same = best
+    }
+
     return this.db.transaction(() => {
-      const created = !payload.profileId
-      let profileId = String(payload.profileId ?? '')
+      const created = !payload.profileId && !same
+      let profileId = String(payload.profileId ?? same?.profileId ?? '')
       let changes = 0
       if (created) {
         profileId = this.profiles.create(merge(blankInput(), values, type), actor).id
       } else {
         const before = toInput(this.profiles.get(profileId, actor, { trackView: false }))
-        const after = merge(before, values, type)
-        changes = this.profiles.update(profileId, after, actor).changes
-        const old = new Map(before.custom.fields.map((f) => [f.label, f.value]))
-        changes += after.custom.fields.filter((f) => old.get(f.label) !== f.value).length
+        // Nobody compared these values with the dossier, so who the person is stays as it was.
+        if (same) for (const k of ['fullName', 'dob'] as const) if (before.basic[k]) values.delete(k)
+        changes = this.profiles.update(profileId, merge(before, values, type), actor).changes
       }
-      const ids = images.map((i) => this.profiles.addAttachment(profileId, i.name, i.mime, i.dataUrl, 'identity', actor))
+      const ids = images.map((i) => this.db.value<string>('SELECT id FROM attachments WHERE profile_id = ? AND blob = ? LIMIT 1', [profileId, i.dataUrl]) ?? this.profiles.addAttachment(profileId, i.name, i.mime, i.dataUrl, 'identity', actor))
       if (face) this.photos.saveDesc(profileId, face.desc, 'attachment', ids[face.image])
-      if (payload.avatar) {
+      if (payload.avatar && !(same && this.profiles.getAvatar(profileId))) {
         this.profiles.setAvatar(profileId, payload.avatar, actor)
         if (face) this.photos.saveDesc(profileId, face.desc, 'avatar')
       }
-      return { profileId, created, changes }
+      const name = this.db.value<string>('SELECT full_name FROM profiles WHERE id = ?', [profileId]) ?? ''
+      return { profileId, name, created, changes, matched: same?.reasons ?? null }
     })
   }
 }

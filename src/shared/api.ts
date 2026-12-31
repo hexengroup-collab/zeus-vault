@@ -109,7 +109,7 @@ export interface ZeusApi {
     docText: (attachmentId: string) => Promise<ApiResult<{ status: string; text: string }>>
     idMatch: (payload: { fields: { key: import('./types').IdFieldKey; value: string }[]; desc?: number[] }) => Promise<ApiResult<import('./types').IdMatch[]>>
     idScan: (payload: { images: string[] }) => Promise<ApiResult<import('./types').IdScanResult>>
-    idApply: (payload: import('./types').IdApplyInput) => Promise<ApiResult<{ profileId: string; created: boolean; changes: number }>>
+    idApply: (payload: import('./types').IdApplyInput) => Promise<ApiResult<import('./types').IdApplyResult>>
     docStatus: () => Promise<ApiResult<{ queued: number; processing: number; done: number; failed: number; lastError: string | null }>>
     ocrAll: () => Promise<ApiResult<{ queued: number }>>
     docSearch: (text: string) => Promise<ApiResult<{ attachmentId: string; profileId: string; name: string; snippet: string }[]>>

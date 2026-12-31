@@ -8,6 +8,7 @@ import { readFileAsDataUrl } from '@/lib/images'
 import { Avatar } from '@/components/Avatar'
 import { useSession } from '@/stores/session'
 import { toastError, toastOk } from '@/stores/toast'
+import { ID_SAME_PERSON } from '@shared/types'
 import type { IdFieldKey, IdMatch, IdScanResult, ProfileDetail } from '@shared/types'
 
 const FIELDS: [IdFieldKey, string][] = [
@@ -20,8 +21,8 @@ const CONFIDENCE = {
   inferred: { text: 'Read', tone: 'text-vault-text2' },
   uncertain: { text: 'Check', tone: 'text-vault-amber' },
 }
-/** At or above this score the matching dossier is preselected for an update. */
-const LIKELY = 90
+/** Who the person is only changes when the user ticks it; a misread name must not rename a dossier. */
+const IDENTITY: IdFieldKey[] = ['fullName', 'dob']
 
 type IdImage = { name: string; dataUrl: string }
 type Face = { image: number; desc: number[]; avatar: string }
@@ -55,11 +56,11 @@ export function IdScan() {
   const [target, setTarget] = useState<ProfileDetail | null>(null)
   const readOnly = user?.role === 'readonly'
 
-  /** Blank fields are filled; values that differ wait for a decision. */
+  /** Blanks are filled and newer details replace old ones, unless the text was hard to read. */
   const choose = (profile: ProfileDetail | null, scan: IdScanResult, vals: typeof values) => {
     setTarget(profile)
     setUseAvatar(!profile?.avatar)
-    setUse(Object.fromEntries(FIELDS.map(([k]) => [k, !!vals[k] && (!profile || !currentValue(profile, k, scan.type))])))
+    setUse(Object.fromEntries(FIELDS.map(([k]) => [k, !!vals[k] && (!profile || !currentValue(profile, k, scan.type) || (!IDENTITY.includes(k) && scan.fields.find((f) => f.key === k)?.confidence !== 'uncertain'))])))
   }
 
   const scan = async (list: IdImage[]) => {
@@ -80,7 +81,7 @@ export function IdScan() {
       const ranked = await call(zeus.photos.idMatch({ fields: r.fields, desc: found?.desc }))
       const vals = Object.fromEntries(r.fields.map((f) => [f.key, f.value]))
       const best = ranked[0]
-      const profile = best && best.score >= LIKELY ? await call(zeus.profiles.get(best.profileId)) : null
+      const profile = best && best.score >= ID_SAME_PERSON ? await call(zeus.profiles.get(best.profileId)) : null
       if (id !== run.current) return
       setFace(found)
       setValues(vals)
@@ -142,8 +143,9 @@ export function IdScan() {
         images,
         face: face ? { image: face.image, desc: face.desc } : null,
         avatar: face && useAvatar ? face.avatar : null,
+        separate: !target && matches.some((m) => m.score >= ID_SAME_PERSON),
       }))
-      toastOk(r.created ? 'Dossier created' : 'Dossier updated', `${r.created ? '' : `${r.changes} field(s) changed. `}The scan${face ? ' and face reference are' : ' is'} attached.`)
+      toastOk(r.created ? 'Dossier created' : `${r.name} updated`, `${r.matched ? `Already on file (${r.matched.join(', ').toLowerCase()}), so no second dossier was made. ` : ''}${r.created ? '' : `${r.changes} field(s) changed. `}The scan${face ? ' and face reference are' : ' is'} attached.`)
       navigate(`/profiles/${r.profileId}`)
     } catch (e) {
       toastError('Could not save', e instanceof Error ? e.message : undefined)
@@ -216,9 +218,11 @@ export function IdScan() {
                       <button className="vault-btn vault-btn-ghost !px-2" onClick={() => navigate(`/profiles/${m.profileId}`)} aria-label={`Open ${m.name}`}><ArrowRight size={13} /></button>
                     </div>
                   ))}
+                  {matches[0]?.score !== 100 && (
                   <button role="radio" aria-checked={!target} className={`flex w-full items-center gap-3 border px-3 py-2.5 text-left text-[12.5px] transition-colors ${!target ? 'border-vault-red/60 bg-vault-red/[0.06] text-vault-text' : 'border-white/[0.07] text-vault-text2 hover:border-white/20'}`} onClick={() => void pick(null)}>
                     <UserPlus size={15} /> {matches.length ? 'Someone else: create a new dossier' : 'No match found: create a new dossier'}
                   </button>
+                  )}
                 </div>
               </section>
 
