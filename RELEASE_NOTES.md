@@ -22,6 +22,7 @@
 
 - **Recovery backup**: one file, protected by a passphrase, that restores the vault on another computer or after Windows is reinstalled. Without the passphrase it cannot be opened, so keep it safe.
 - Every backup is **checked before it replaces anything**, a safety copy of the current vault is made first, and a failed restore rolls back.
+- **First setup and restore wait for Windows to save the vault key**, so closing the app right after the first launch can no longer make the vault unreadable.
 
 ## Also fixed in 1.2.0
 

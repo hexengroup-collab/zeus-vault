@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AppContext } from './services/context'
 import { AppError } from './lib/errors'
+import { waitForKeychain } from './lib/keychain'
 import { passwordStrength, verifyPassword } from './lib/crypto'
 import { APP_VERSION } from '../shared/constants'
 import type {
@@ -100,7 +101,8 @@ export function registerIpc(ctx: AppContext): void {
     }
   })
 
-  handle('setup:initialize', 'none', (input: SetupInput) => {
+  handle('setup:initialize', 'none', async (input: SetupInput) => {
+    await waitForKeychain(app.getPath('sessionData'))
     ctx.initialize(input)
     return { ok: true }
   })
@@ -504,6 +506,7 @@ export function registerIpc(ctx: AppContext): void {
       filters: [{ name: 'Zeus Vault recovery backup', extensions: ['zvport'] }, { name: 'All files', extensions: ['*'] }],
     })
     if (result.canceled || !result.filePaths[0]) return null
+    await waitForKeychain(app.getPath('sessionData'))
     authorizePortableRestore()
     const sealed = fs.readFileSync(result.filePaths[0])
     return swapVault(() => ctx.restorePortable(sealed, String(passphrase ?? '')))

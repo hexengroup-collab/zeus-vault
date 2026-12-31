@@ -9,6 +9,7 @@ import { BackupService } from '../src/main/services/backup'
 import { AuditService } from '../src/main/services/audit'
 import { SettingsService } from '../src/main/services/settings'
 import { restorePortable } from '../src/main/services/restore'
+import { waitForKeychain } from '../src/main/lib/keychain'
 import { decryptField, encryptField, openPortable, sealPortable } from '../src/main/lib/crypto'
 
 const roots: string[] = []
@@ -170,5 +171,19 @@ describe('recovery backup', () => {
     const costly = Buffer.from(sealed)
     costly.writeUInt32BE(0xffffffff, 8)
     expect(() => openPortable(costly, PHRASE)).toThrow(/parameters/)
+  })
+})
+
+describe('operating system key', () => {
+  it('waits until the key is saved, and only on Windows', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zv-keychain-'))
+    const opts = { platform: 'win32', timeoutMs: 60, everyMs: 10 }
+    expect(await waitForKeychain(dir, { ...opts, platform: 'linux' })).toBe(true)
+    expect(await waitForKeychain(dir, opts)).toBe(false)
+    fs.writeFileSync(path.join(dir, 'Local State'), '{"os_cry')
+    const waiting = waitForKeychain(dir, { ...opts, timeoutMs: 5000 })
+    setTimeout(() => fs.writeFileSync(path.join(dir, 'Local State'), '{"os_crypt":{"encrypted_key":"abc"}}'), 40)
+    expect(await waiting).toBe(true)
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 })
