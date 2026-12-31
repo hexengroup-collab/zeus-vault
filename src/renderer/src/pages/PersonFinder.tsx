@@ -1,3 +1,4 @@
+import { fileToDataUrl } from '@/lib/images'
 import { ScanBeam } from '@/components/ScanLoader'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -60,13 +61,12 @@ export function PersonFinder() {
 
   const onFile = async (file: File | undefined) => {
     if (!file) return
-    const url = URL.createObjectURL(file)
-    setSrc(url)
     setFaces([])
     setBusy(true)
     setModelStatus('loading')
     try {
-      const detected = await detectPeople(url)
+      // Re-encoded at full detail for any ordinary photo, so the page never shows the raw file.
+      const url = await fileToDataUrl(file, 4096, 0.95)
       const probe = new Image()
       await new Promise<void>((res) => {
         probe.addEventListener('load', () => res())
@@ -74,6 +74,8 @@ export function PersonFinder() {
         probe.src = url
       })
       setDims({ w: probe.naturalWidth, h: probe.naturalHeight })
+      setSrc(url)
+      const detected = await detectPeople(url)
       setModelStatus('ready')
       if (detected.length === 0) {
         toastError('No faces found', 'Try a clearer, front-facing photo.')

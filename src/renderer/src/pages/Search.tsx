@@ -122,13 +122,13 @@ export function SearchPage() {
     if (!file) return
     try {
       const url = await fileToDataUrl(file, 512, 0.85)
-      const original = URL.createObjectURL(file)
-      setPreview(original)
+      setPreview(url)
       setDataUrl(url)
       await runPhotoSearch(url, within)
       try {
         // Read codes from the original: small ones do not survive the downscale.
-        const payload = await decodeQr(original)
+        const original = URL.createObjectURL(file)
+        const payload = await decodeQr(original).finally(() => URL.revokeObjectURL(original))
         setQr(payload)
         setQrDocs(payload ? await call(zeus.photos.docSearch(payload.slice(0, 120))) : [])
       } catch {
