@@ -1,10 +1,29 @@
-# Zeus Vault 1.1.2 - Release Notes
+# Zeus Vault 1.2.0 - Release Notes
 
-**Release type:** Security and bug-fix update
+**Release type:** Feature and security update
 **License:** MIT
 **Platforms:** Windows (primary), Linux-ready
 
-## What's fixed in 1.1.2
+## What's new in 1.2.0
+
+### Scan ID
+
+- **Reads passports, driver licences and ID cards on your device**: the face, name, date of birth, sex, nationality, document number, dates and address. The machine-readable zone is checked against its own check digits. The front and back can be scanned together, also when photographed sideways.
+- **Finds who it belongs to** by document number, name, date of birth and face, and shows the reasons. You review every field first. Updating a match fills in blanks by itself; a value that differs from the record is only replaced if you tick it, and the old value stays in the field history.
+- **Everything is searchable**: document numbers (with or without spaces), addresses, dates, company and custom fields now work in Global Search. Encrypted fields are never indexed.
+
+### Getting around
+
+- Images and documents open in a **viewer** with next/previous, the text found in the document, and one-click **Find similar**, **Find these faces** and **Read as ID**.
+- Search results open the exact image or document. Text searches also list documents that mention your words, and semantic results show names.
+- The top search bar works while the search page is already open, and names in any script (such as José or রহিম) are searchable.
+
+### Backup and restore
+
+- **Recovery backup**: one file, protected by a passphrase, that restores the vault on another computer or after Windows is reinstalled. Without the passphrase it cannot be opened, so keep it safe.
+- Every backup is **checked before it replaces anything**, a safety copy of the current vault is made first, and a failed restore rolls back.
+
+## Also fixed in 1.2.0
 
 ### Security
 
@@ -18,6 +37,8 @@
 - **Far fewer false photo matches.** Similarity was calculated on the wrong scale, so unrelated pictures scored around 70% and always passed the cutoff.
 - **Transparent and rotated photos match correctly.** PNG transparency and phone rotation are now handled before fingerprinting.
 - **Search in** (Attachments / Gallery / Avatars) now actually filters photo results.
+- **Strangers are no longer accepted as a possible match.** The accepted face distance was far wider than the distance between different people. Matching is now based on measured distances, so some weak matches you saw before will show as unknown.
+- **Face scanning is many times faster** on computers with a usable GPU, and finds small faces such as an ID portrait.
 - **Face data stays with its own photo.** Training a dossier with several photos no longer overwrites one photo's face data with another's. Run **Train faces (all photos)** once to rebuild it.
 - **Duplicating a dossier with photos**, and copying face data to another dossier, work again (both always failed before).
 - **Group photos** use the largest face as the main subject; saving a photo needs one detection pass instead of two.
@@ -72,7 +93,7 @@ Photo fingerprints are recomputed in the background the first time an existing v
 
 ## First run
 
-1. Double-click `ZeusVault-1.1.2-Setup.exe` and pick your install location.
+1. Double-click `ZeusVault-1.2.0-Setup.exe` and pick your install location.
 2. Finish the wizard to install and launch the app.
 3. The first-run setup appears before login: it mints the master key, initializes the encrypted database, and asks you to create the **master administrator account**.
 4. Sign in with those credentials. The vault seals automatically after inactivity; re-enter your password to unseal.
@@ -87,20 +108,20 @@ Photo fingerprints are recomputed in the background the first time an existing v
 
 | File | What for |
 | --- | --- |
-| `ZeusVault-1.1.2-Setup.exe` | Windows installer (self-contained; includes Electron runtime and all DLLs) |
+| `ZeusVault-1.2.0-Setup.exe` | Windows installer (self-contained; includes Electron runtime and all DLLs) |
 
 ### Verify the download (SHA-256)
 
 After downloading, verify the installer matches the published checksum:
 
 ```powershell
-certutil -hashfile .\ZeusVault-1.1.2-Setup.exe SHA256
+certutil -hashfile .\ZeusVault-1.2.0-Setup.exe SHA256
 ```
 
 Or read it from the `SHA256SUMS.txt` file in the repository root:
 
 ```
-d3d3882a0835046a89c6b89eedee8870a4567e07de1d02a9d1407060766dfa81  ZeusVault-1.1.2-Setup.exe
+d3d3882a0835046a89c6b89eedee8870a4567e07de1d02a9d1407060766dfa81  ZeusVault-1.2.0-Setup.exe
 ```
 
 Compare to the hash published on the release page. If the hash differs, do not run the file.

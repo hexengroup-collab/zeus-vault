@@ -10,7 +10,7 @@
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/version-1.1.2-e34b64?style=for-the-badge)](.)
+[![Version](https://img.shields.io/badge/version-1.2.0-e34b64?style=for-the-badge)](.)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-critical?style=for-the-badge)](.)
 [![Encryption](https://img.shields.io/badge/encryption-AES--256--GCM-d97757?style=for-the-badge)](#security-model)
 [![Hashing](https://img.shields.io/badge/hashing-Argon2id-d97757?style=for-the-badge)](#security-model)
@@ -77,6 +77,7 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 - **Text + NLP** — natural-language queries with alias translation and tolerant recall.
 - **Semantic** — TF-IDF local embeddings rank by meaning, not keywords; auto-rebuilt after every token reset.
 - **Documents (OCR)** — offline Tesseract reads image attachments; searchable by visible text, with QR decoding in Photos mode.
+- **Scan ID** — reads the face, name, address, document number and dates from a passport, licence or ID card, finds the matching dossier with reasons, and creates or updates it after your review. Everything read is searchable.
 - **Photos** — perceptual tokens match objects, scenes, and documents across the whole archive without re-scanning; foreground/background tokens stay one-at-a-time with visible progress.
 - **Person Finder** — MediaPipe detection (frontal, side, half-visible) + deep descriptors measured on-device; identity is only named when distance *and* winning margin agree, otherwise it honestly reports "no confident match / new person".
 
@@ -95,7 +96,7 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 | <img src="docs/assets/mcp-network.png" alt="MCP" width="48" /> | MCP Server Integration | Loopback-only MCP server with bearer API keys and 22 tools over the same typed API |
 | <img src="docs/assets/identity-key.png" alt="API keys" width="48" /> | API Key Management | Issue named keys from the dashboard, copy once at creation, track last use, revoke any time |
 | <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Import and Export | CSV, JSON, XLSX import wizard with column mapping and duplicate detection; annotated exports plus encrypted backups |
-| <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Backup and Restore | Encrypted or plain point-in-time snapshots with verification before restore |
+| <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Backup and Restore | Encrypted or plain point-in-time snapshots, plus a passphrase-protected recovery backup that restores on another computer. Verified before restore, with a safety copy and rollback |
 | <img src="docs/assets/security-shield.png" alt="Roles" width="48" /> | Role-Based Access | Administrator, Standard, Read-Only roles, enforced server-side |
 | <img src="docs/assets/encryption-lock.png" alt="Session lock" width="48" /> | Lock and Sessions | Persisted manual lock, single active session per user, 90-day trusted device sessions, inactivity vault sealing |
 
@@ -292,11 +293,11 @@ Each box maps to a real subsystem in `src/main`:
 
 ### Use the standalone installer
 
-A packaged Windows (or Linux) build ships with the release artifacts: `release/ZeusVault-1.1.2-Setup.exe`.
+A packaged Windows (or Linux) build ships with the release artifacts: `release/ZeusVault-1.2.0-Setup.exe`.
 
 1. Run the installer.
 2. The wizard lets you change the installation directory (default: `%LOCALAPPDATA%\Programs\Zeus Vault`), choose Desktop and Start Menu shortcuts, then press Install.
-3. It finishes and launches the app. Uninstalling from Windows removes the app and its local data (the vault, keys, exports, and backups for that user) by design: every fresh install starts from a clean encrypted vault.
+3. It finishes and launches the app. Uninstalling from Windows removes the app and its local data (the vault, keys, exports, and backups for that user) by design: every fresh install starts from a clean encrypted vault. To keep your data, first save a **recovery backup** (Backup & Restore) somewhere outside the app folder.
 
 ### First launch and master account
 
