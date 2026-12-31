@@ -1,10 +1,35 @@
-# Zeus Vault 1.1.1 - Release Notes
+# Zeus Vault 1.1.2 - Release Notes
 
-**Release type:** Bug-fix update
+**Release type:** Security and bug-fix update
 **License:** MIT
 **Platforms:** Windows (primary), Linux-ready
 
-## What's fixed in 1.1.1
+## What's fixed in 1.1.2
+
+### Security
+
+- **Electron 45.8.3** with current Chromium and Node.js fixes.
+- **All known dependency advisories resolved**: `cross-spawn`, `tar`, `unzipper`, `minimatch`, `js-yaml`, `hono`, `semver`. `npm audit` reports 0 vulnerabilities.
+- **Generated passwords** no longer use a slightly biased random pick in the core generator.
+- **App file protocol** is confined strictly to the interface folder.
+
+### Image, face and document scanning
+
+- **Far fewer false photo matches.** Similarity was calculated on the wrong scale, so unrelated pictures scored around 70% and always passed the cutoff.
+- **Transparent and rotated photos match correctly.** PNG transparency and phone rotation are now handled before fingerprinting.
+- **Search in** (Attachments / Gallery / Avatars) now actually filters photo results.
+- **Face data stays with its own photo.** Training a dossier with several photos no longer overwrites one photo's face data with another's. Run **Train faces (all photos)** once to rebuild it.
+- **Duplicating a dossier with photos**, and copying face data to another dossier, work again (both always failed before).
+- **Group photos** use the largest face as the main subject; saving a photo needs one detection pass instead of two.
+- **Better OCR** for transparent, small, low-contrast and rotated scans; the OCR engine is released from memory when idle.
+- **Document search** finds words in any order, even when the scan breaks them across lines.
+- **Small QR codes** are read from the original photo instead of a shrunken copy.
+- **Interrupted scans resume** at the next start.
+- **Face engine assets** updated so both halves of MediaPipe come from the same release.
+
+Photo fingerprints are recomputed in the background the first time an existing vault is opened. Text already read from documents is kept.
+
+## What was fixed in 1.1.1
 
 - **Blank window fixed** — packaged app now loads over a local secure protocol.
 - **Person Finder verified live** — MediaPipe + deep descriptors find side profiles and partial faces; strict tolerance and margin rules prevent false names.
@@ -47,7 +72,7 @@
 
 ## First run
 
-1. Double-click `ZeusVault-1.1.1-Setup.exe` and pick your install location.
+1. Double-click `ZeusVault-1.1.2-Setup.exe` and pick your install location.
 2. Finish the wizard to install and launch the app.
 3. The first-run setup appears before login: it mints the master key, initializes the encrypted database, and asks you to create the **master administrator account**.
 4. Sign in with those credentials. The vault seals automatically after inactivity; re-enter your password to unseal.
@@ -62,20 +87,20 @@
 
 | File | What for |
 | --- | --- |
-| `ZeusVault-1.1.1-Setup.exe` | Windows installer (self-contained; includes Electron runtime and all DLLs) |
+| `ZeusVault-1.1.2-Setup.exe` | Windows installer (self-contained; includes Electron runtime and all DLLs) |
 
 ### Verify the download (SHA-256)
 
 After downloading, verify the installer matches the published checksum:
 
 ```powershell
-certutil -hashfile .\ZeusVault-1.1.1-Setup.exe SHA256
+certutil -hashfile .\ZeusVault-1.1.2-Setup.exe SHA256
 ```
 
 Or read it from the `SHA256SUMS.txt` file in the repository root:
 
 ```
-d3d3882a0835046a89c6b89eedee8870a4567e07de1d02a9d1407060766dfa81  ZeusVault-1.1.1-Setup.exe
+d3d3882a0835046a89c6b89eedee8870a4567e07de1d02a9d1407060766dfa81  ZeusVault-1.1.2-Setup.exe
 ```
 
 Compare to the hash published on the release page. If the hash differs, do not run the file.
