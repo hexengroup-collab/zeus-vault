@@ -1,3 +1,4 @@
+import { jsString } from './js-string.mjs'
 // Unlock via UI, enable MCP, generate key, probe endpoints.
 const TARGET = 'http://127.0.0.1:9222'
 const PASS = process.argv[2] ?? ''
@@ -26,7 +27,7 @@ const evalIn = async (expr) => {
 
 await evalIn(`location.hash = '#/unlock'`)
 await new Promise((r) => setTimeout(r, 900))
-await evalIn(`(() => { const el = document.querySelector('#unlock-password'); const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${JSON.stringify(PASS)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`)
+await evalIn(`(() => { const el = document.querySelector('#unlock-password'); const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${jsString(PASS)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`)
 await evalIn(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.toUpperCase().includes('UNSEAL VAULT')); if (b) b.click() })()`)
 await new Promise((r) => setTimeout(r, 3500))
 

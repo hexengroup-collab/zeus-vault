@@ -6,6 +6,7 @@ import { captureIdFace } from '@/lib/facefinder'
 import { takeHandoff } from '@/lib/handoff'
 import { readFileAsDataUrl } from '@/lib/images'
 import { Avatar } from '@/components/Avatar'
+import { ScanBeam, ScanLoader } from '@/components/ScanLoader'
 import { useSession } from '@/stores/session'
 import { toastError, toastOk } from '@/stores/toast'
 import { ID_SAME_PERSON } from '@shared/types'
@@ -168,7 +169,7 @@ export function IdScan() {
         <div className="space-y-3 lg:col-span-4">
           <button
             type="button"
-            className="vault-panel flex min-h-44 w-full flex-col items-center justify-center gap-2 !border-dashed !border-white/15 p-4 text-center transition-colors hover:!border-vault-red/50"
+            className="vault-panel relative flex min-h-44 w-full flex-col overflow-hidden items-center justify-center gap-2 !border-dashed !border-white/15 p-4 text-center transition-colors hover:!border-vault-red/50"
             onClick={() => browse(false)}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); void onFiles(e.dataTransfer.files, false) }}
@@ -180,6 +181,7 @@ export function IdScan() {
                 <span className="text-[11px] text-vault-muted">Front and back can be added together</span>
               </>
             )}
+            {busy && images.length > 0 && <ScanBeam />}
           </button>
           {images.length === 1 && !busy && <button className="vault-btn w-full justify-center" onClick={() => browse(true)}><Plus size={12} /> Add the back</button>}
           {result && (
@@ -199,7 +201,7 @@ export function IdScan() {
         </div>
 
         <div className="lg:col-span-8">
-          {busy && <div className="vault-panel flex min-h-44 items-center justify-center font-mono text-[11px] uppercase tracking-[0.2em] text-vault-text2" role="status"><span className="animate-pulse">Reading document…</span></div>}
+          {busy && <div className="vault-panel flex min-h-44 items-center justify-center py-8"><ScanLoader steps={['Finding the card', 'Reading the text', 'Finding the face', 'Looking for a match']} /></div>}
           {!busy && !result && <div className="vault-panel flex min-h-44 items-center justify-center px-6 text-center text-[12px] text-vault-muted">The fields and any matching dossiers appear here for review. Nothing is saved until you confirm.</div>}
           {result && (
             <div className="space-y-4">

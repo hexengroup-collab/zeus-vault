@@ -143,7 +143,7 @@ export class B2bService {
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?)`,
         [id, code, f.companyName, f.industry, f.website, f.workType, f.contactPerson, f.contactRole,
          f.phone, f.email, f.street, f.city, f.state, f.postalCode, f.country, f.countryIso2, f.status, f.notes, f.tags,
-         actor.id, actor.username, now, actor.username, actor.id, now],
+         actor.id, actor.username, now, actor.id, actor.username, now],
       )
     })
     this.audit.record(actor, { eventType: 'B2B_CONTACT_CREATED', targetType: 'b2b', targetId: id, targetLabel: `${f.companyName} (${code})`, detail: `${f.industry || 'Unspecified industry'} · ${f.status}` })
@@ -184,7 +184,7 @@ export class B2bService {
          WHERE id = ?`,
         [f.companyName, f.industry, f.website, f.workType, f.contactPerson, f.contactRole,
          f.phone, f.email, f.street, f.city, f.state, f.postalCode, f.country, f.countryIso2, f.status, f.notes, f.tags,
-         actor.username, actor.id, now, id],
+         actor.id, actor.username, now, id],
       )
     })
     if (changes.length) {

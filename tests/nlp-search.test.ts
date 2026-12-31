@@ -63,6 +63,17 @@ describe('nlp search resilience', () => {
     expect(r.interpretation.filters.industry).toBeTruthy()
   })
 
+  it('does not read ordinary words as US states', () => {
+    const { search, admin } = makeCtx()
+    const filters = (q: string) => search.search(q, 1, 50, admin).interpretation.filters
+    expect(filters('people who work in technology')).toMatchObject({ industry: 'Technology' })
+    expect(filters('people who work in technology').location).toBeUndefined()
+    expect(filters('show me engineers or designers').location).toBeUndefined()
+    expect(filters('people from Gary, in').location).toBe('Indiana')
+    expect(filters('engineers in IN').location).toBe('Indiana')
+    expect(filters('engineers in TX').location).toBe('Texas')
+  })
+
   it('translates user aliases into canonical search terms', () => {
     const m = new Map([['telco', 'telecom']])
     expect(applyUserAliases('people telco', m)).toContain('telecom')

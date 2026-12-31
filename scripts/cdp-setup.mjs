@@ -1,3 +1,4 @@
+import { jsString } from './js-string.mjs'
 // Completes the first-run setup form with the caller-provided values and reports what happened.
 const TARGET = 'http://127.0.0.1:9222'
 const VALUE_NAME = process.argv[2] ?? ''
@@ -31,11 +32,11 @@ const evalIn = async (expr) => {
 }
 
 const setReactInput = (selector, value) => `(() => {
-  const el = document.querySelector(${JSON.stringify(selector)})
-  if (!el) return 'missing:' + ${JSON.stringify(selector)}
+  const el = document.querySelector(${jsString(selector)})
+  if (!el) return 'missing:' + ${jsString(selector)}
   const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype
   const desc = Object.getOwnPropertyDescriptor(proto, 'value')
-  desc.set.call(el, ${JSON.stringify(value)})
+  desc.set.call(el, ${jsString(value)})
   el.dispatchEvent(new Event('input', { bubbles: true }))
   el.dispatchEvent(new Event('change', { bubbles: true }))
   return 'set'
@@ -44,7 +45,7 @@ const setReactInput = (selector, value) => `(() => {
 const clickByText = (text) => `(() => {
   const els = [...document.querySelectorAll('button')]
   const el = els.find((b) => b.textContent.replace(/\\s+/g, ' ').trim().toUpperCase().includes(${JSON.stringify(text.toUpperCase())}))
-  if (!el) return 'missing button: ' + ${JSON.stringify(text)}
+  if (!el) return 'missing button: ' + ${jsString(text)}
   el.click()
   return 'clicked'
 })()`

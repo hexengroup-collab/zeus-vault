@@ -1,4 +1,4 @@
-import { app, BrowserWindow, protocol, shell } from 'electron'
+import { app, BrowserWindow, protocol, screen, shell } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import { AppContext } from './services/context'
@@ -87,11 +87,13 @@ let lockTimer: NodeJS.Timeout | null = null
 
 function createWindow(): BrowserWindow {
   const iconPath = path.join(__dirname, '..', '..', 'resources', 'icon.png')
+  const area = screen.getPrimaryDisplay().workAreaSize
   const win = new BrowserWindow({
-    width: 1680,
-    height: 1020,
-    minWidth: 1280,
-    minHeight: 800,
+    // Never larger than the screen: small laptops have less than 800 pixels of height.
+    width: Math.min(1680, area.width),
+    height: Math.min(1020, area.height),
+    minWidth: Math.min(1024, area.width),
+    minHeight: Math.min(640, area.height),
     backgroundColor: '#08090B',
     title: 'Zeus Vault',
     frame: false,

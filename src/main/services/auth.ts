@@ -40,7 +40,7 @@ interface UserRow {
   last_login: string | null
 }
 
-const SESSION_TOUCH_INTERVAL_MS = 60_000
+const SESSION_TOUCH_INTERVAL_MS = 10_000
 const MAX_STORED_HISTORY = 200
 
 export class AuthService {

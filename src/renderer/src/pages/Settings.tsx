@@ -1,3 +1,4 @@
+import { ScanLoader } from '@/components/ScanLoader'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Database, FolderOpen, Gauge, Palette, ShieldCheck, Users2 } from 'lucide-react'
@@ -39,7 +40,7 @@ export function SettingsPage() {
     }
   }
 
-  if (loading || !settings) return <div className="flex h-full items-center justify-center font-mono text-[10px] uppercase tracking-[0.4em] text-vault-muted">Loading configuration…</div>
+  if (loading || !settings) return <ScanLoader className="h-full" size={72} steps={['Loading configuration']} />
 
   const s = settings
   const disabled = !isAdmin

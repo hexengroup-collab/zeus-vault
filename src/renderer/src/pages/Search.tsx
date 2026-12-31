@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { gsap } from 'gsap'
+import { ScanBeam, ScanLoader } from '@/components/ScanLoader'
 import { Bookmark, CornerDownLeft, Image as ImageIcon, QrCode, Scan, Trash2, Wand2 } from 'lucide-react'
 import { call, zeus } from '@/lib/api'
 import { takeHandoff } from '@/lib/handoff'
@@ -40,7 +40,6 @@ export function SearchPage() {
   const [docStatus, setDocStatus] = useState<{ done: number; pending: number; failed: number } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const lastRun = useRef('')
-  const scanRef = useRef<HTMLDivElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
 
   const [preview, setPreview] = useState<string | null>(null)
@@ -227,12 +226,6 @@ export function SearchPage() {
     if (m !== 'photos' && query.trim()) void run(query, 1, m)
   }
 
-  useEffect(() => {
-    if (scanRef.current && searching) {
-      gsap.fromTo(scanRef.current, { opacity: 0 }, { opacity: 1, duration: 0.15 })
-    }
-  }, [searching])
-
   const submit = (e: FormEvent) => {
     e.preventDefault()
     void run(query)
@@ -260,13 +253,13 @@ export function SearchPage() {
         <h1 className="mt-1 font-condensed text-4xl font-bold leading-none tracking-tight text-vault-text">ASK THE<br /><span className="text-vault-red">ARCHIVE</span></h1>
 
         <form onSubmit={submit} className="relative mt-4">
-          <div ref={scanRef} className="pointer-events-none absolute inset-x-0 top-0 h-full overflow-hidden opacity-0">
+          <div className={`pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-150 ${searching || photoBusy ? 'opacity-100' : 'opacity-0'}`}>
             <div className="scan-sweep h-full w-24 bg-gradient-to-r from-transparent via-vault-red/25 to-transparent" />
           </div>
           <input
             ref={inputRef}
             autoFocus
-            className="vault-input h-14 w-full border-vault-red/20 px-4 font-mono text-[12.5px]"
+            className="vault-input h-14 w-full border-vault-red/20 pl-4 pr-14 font-mono text-[12.5px]"
             placeholder="Find everyone from Texas who works in technology…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -277,11 +270,11 @@ export function SearchPage() {
           </button>
         </form>
 
-        <div className="mt-3 flex gap-1.5">
-          <button aria-pressed={mode === 'text'} onClick={() => switchMode('text')} className={`px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'text' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Text + NLP</button>
-          <button aria-pressed={mode === 'semantic'} onClick={() => switchMode('semantic')} className={`px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'semantic' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Semantic</button>
-          <button aria-pressed={mode === 'documents'} onClick={() => switchMode('documents')} className={`px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'documents' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Documents (OCR)</button>
-          <button aria-pressed={mode === 'photos'} onClick={() => switchMode('photos')} className={`px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'photos' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Photos</button>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <button aria-pressed={mode === 'text'} onClick={() => switchMode('text')} className={`whitespace-nowrap px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'text' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Text + NLP</button>
+          <button aria-pressed={mode === 'semantic'} onClick={() => switchMode('semantic')} className={`whitespace-nowrap px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'semantic' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Semantic</button>
+          <button aria-pressed={mode === 'documents'} onClick={() => switchMode('documents')} className={`whitespace-nowrap px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'documents' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Documents (OCR)</button>
+          <button aria-pressed={mode === 'photos'} onClick={() => switchMode('photos')} className={`whitespace-nowrap px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${mode === 'photos' ? 'bg-vault-red/90 text-[#0D0507]' : 'border border-white/10 text-vault-text2 hover:text-vault-text'}`}>Photos</button>
           {mode === 'documents' && (
             <button className="px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] text-vault-text2 hover:text-vault-text" onClick={() => void call(zeus.photos.ocrAll()).then((r) => toastOk('OCR queued', `${r.queued} document(s) queued`)).catch((e) => toastError('OCR failed', e instanceof Error ? e.message : undefined))}>
               OCR all attachments
@@ -357,10 +350,10 @@ export function SearchPage() {
         </div>
         <div className="vault-scroll min-h-0 flex-1 overflow-auto">
           {searching && (
-            <div className="flex h-full flex-col items-center justify-center gap-3">
-              <Scan size={28} strokeWidth={1.25} className="animate-pulse text-vault-red" />
-              <div className="font-mono text-[10px] uppercase tracking-[0.4em] text-vault-muted">Scanning archive…</div>
-            </div>
+            <ScanLoader
+              className="h-full min-h-64"
+              steps={mode === 'documents' ? ['Reading the scans', 'Matching document text'] : mode === 'semantic' ? ['Reading the question', 'Comparing meaning', 'Ranking dossiers'] : ['Reading the question', 'Searching dossiers', 'Searching documents']}
+            />
           )}
           {!searching && mode === 'photos' && (
             <div className="p-4">
@@ -374,7 +367,10 @@ export function SearchPage() {
                 }}
               >
                 {preview ? (
-                  <img src={preview} alt="Query photo" className="max-h-36 object-contain" />
+                  <span className="relative block overflow-hidden">
+                    <img src={preview} alt="Query photo" className="max-h-36 object-contain" />
+                    {photoBusy && <ScanBeam />}
+                  </span>
                 ) : (
                   <>
                     <ImageIcon size={20} className="text-vault-muted" />
@@ -419,6 +415,7 @@ export function SearchPage() {
                   )}
                 </div>
               )}
+              {photoBusy && <ScanLoader className="py-8" size={72} steps={['Reading the photo', 'Comparing pictures', 'Ranking matches']} />}
               {photoMatches.length > 0 && (
                 <div className="mt-4 space-y-2">
                   {photoMatches.map((m) => (

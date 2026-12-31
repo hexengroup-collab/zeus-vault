@@ -81,14 +81,14 @@ export function TopBar({ section }: { section: string }) {
   const sessionOk = !!sessionRef
 
   return (
-    <header className="relative z-10 flex h-12 shrink-0 items-stretch border-b border-vault-border-soft bg-[#0C0E11]/95 backdrop-blur-sm">
-      <form onSubmit={submit} className="flex w-72 items-center gap-2 border-r border-vault-border-soft px-3 xl:w-96">
+    <header className="zv-signal relative z-10 flex h-12 shrink-0 items-stretch border-b border-vault-border-soft bg-[#0C0E11]/95 backdrop-blur-sm">
+      <form onSubmit={submit} className="flex w-72 shrink-0 items-center gap-2 border-r border-vault-border-soft px-3 2xl:w-96">
         <Search size={13} className="shrink-0 text-vault-muted" />
         <input
           ref={searchRef}
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search dossiers, fields, countries…  (CTRL K)"
+          placeholder="Search dossiers, IDs, countries (Ctrl K)"
           className="h-full w-full bg-transparent font-mono text-[11px] text-vault-text outline-none placeholder:text-vault-muted"
           aria-label="Global search"
         />
@@ -100,11 +100,11 @@ export function TopBar({ section }: { section: string }) {
       </form>
 
       <div className="flex items-center gap-3 px-3 font-mono text-[9px] uppercase tracking-[0.2em] text-vault-muted">
-        <span className="hidden text-[10px] text-vault-text2 md:inline">{section}</span>
+        <span className="hidden whitespace-nowrap text-[10px] text-vault-text2 md:inline">{section}</span>
       </div>
 
       <div className="ml-auto flex items-center gap-3 pr-3">
-        <div className="hidden items-center gap-3 border-r border-vault-border-soft pr-3 xl:flex">
+        <div className="hidden items-center gap-3 border-r border-vault-border-soft pr-3 min-[1760px]:flex">
           <StatusChip label="Database" state="ok" />
           <StatusChip label="Storage" state="ok" />
           <StatusChip label="Encryption" state="ok" />

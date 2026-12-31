@@ -91,7 +91,7 @@ export function ProfileTable({
               </th>
             )}
             {columns.map((col) => (
-              <th key={col.id} className={`${cellPad} select-none font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-vault-text2`}>
+              <th key={col.id} className={`${cellPad} select-none whitespace-nowrap font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-vault-text2`}>
                 {col.sortKey && onSort ? (
                   <button className="sort-header inline-flex items-center gap-1 transition-colors" onClick={() => onSort(col.sortKey!)}>
                     {col.label}
@@ -108,7 +108,7 @@ export function ProfileTable({
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="zv-rows">
           {rows.map((row) => (
             <tr
               key={row.id}
@@ -190,7 +190,7 @@ export function buildDefaultColumns(dateStyle: 'utc' | 'military' = 'utc'): Colu
     id: 'profileCode',
     label: 'Profile ID',
     sortKey: 'profileCode',
-    render: (r) => <span className="font-mono text-[10px] text-vault-red">{r.profileCode}</span>,
+    render: (r) => <span className="whitespace-nowrap font-mono text-[10px] text-vault-red">{r.profileCode}</span>,
   }
   const name: ColumnDef = {
     id: 'fullName',
@@ -208,7 +208,7 @@ export function buildDefaultColumns(dateStyle: 'utc' | 'military' = 'utc'): Colu
     id: 'username',
     label: 'Username',
     sortKey: 'username',
-    render: (r) => <span className="font-mono text-[10px] text-vault-text2">{r.username || ' - '}</span>,
+    render: (r) => <span className="whitespace-nowrap font-mono text-[10px] text-vault-text2">{r.username || ' - '}</span>,
   }
   const country: ColumnDef = {
     id: 'country',
@@ -231,7 +231,7 @@ export function buildDefaultColumns(dateStyle: 'utc' | 'military' = 'utc'): Colu
     id: 'phone',
     label: 'Phone',
     sortKey: 'phone',
-    render: (r) => <span className="font-mono text-[9.5px] text-vault-text2">{r.phone || ' - '}</span>,
+    render: (r) => <span className="whitespace-nowrap font-mono text-[9.5px] text-vault-text2">{r.phone || ' - '}</span>,
   }
   const email: ColumnDef = {
     id: 'email',
@@ -253,19 +253,19 @@ export function buildDefaultColumns(dateStyle: 'utc' | 'military' = 'utc'): Colu
   const createdBy: ColumnDef = {
     id: 'createdBy',
     label: 'Created By',
-    render: (r) => <span className="font-mono text-[9.5px] text-vault-text2">{r.createdByUsername}</span>,
+    render: (r) => <span className="whitespace-nowrap font-mono text-[9.5px] text-vault-text2">{r.createdByUsername}</span>,
   }
   const createdAt: ColumnDef = {
     id: 'createdAt',
     label: 'Created',
     sortKey: 'createdAt',
-    render: (r) => <span className="font-mono text-[9px] text-vault-muted">{formatTimestamp(r.createdAt, dateStyle)}</span>,
+    render: (r) => <span className="whitespace-nowrap font-mono text-[9px] text-vault-muted">{formatTimestamp(r.createdAt, dateStyle)}</span>,
   }
   const updatedAt: ColumnDef = {
     id: 'updatedAt',
     label: 'Updated',
     sortKey: 'updatedAt',
-    render: (r) => <span className="font-mono text-[9px] text-vault-muted">{formatTimestamp(r.updatedAt, dateStyle)}</span>,
+    render: (r) => <span className="whitespace-nowrap font-mono text-[9px] text-vault-muted">{formatTimestamp(r.updatedAt, dateStyle)}</span>,
   }
   const status: ColumnDef = {
     id: 'status',

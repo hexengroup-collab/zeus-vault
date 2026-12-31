@@ -35,6 +35,13 @@
 - Search results open the exact image or document. Text searches also list documents that mention your words, and semantic results show names.
 - The top search bar works while the search page is already open, and names in any script (such as José or রহিম) are searchable.
 
+### Look and window size
+
+- **New typefaces**: Atkinson Hyperlegible Next and Mono, made so that 0 and O or 1, l and I cannot be mixed up, with Sofia Sans Condensed for figures.
+- **See it working**: the vault opens after you sign in or unlock, panels light up under the pointer, searches, ID scans and face matching show what they are doing, a beam passes over the picture being read, totals count up and pages glide in. Turn it off in Settings > Appearance & Motion.
+- **Font Scale fills the window**: below 100% it left a blank area on the right and at the bottom, above 100% it cut the page off.
+- **Fits smaller screens**: the window opens no larger than your screen and can shrink to 1024 x 640. Profile IDs, phone numbers and page titles no longer break over two lines.
+
 ### Dossier PDF
 
 - **Two versions to choose from.** **For printing** has the essentials on at most 5 pages and lists what was left out, with the section in Zeus where you find it. **Digital copy** has everything: all pictures, the text read from scans, all notes and custom fields, and the change history.
@@ -58,6 +65,16 @@
 - **All known dependency advisories resolved**: `cross-spawn`, `tar`, `unzipper`, `minimatch`, `js-yaml`, `hono`, `semver`. `npm audit` reports 0 vulnerabilities.
 - **Generated passwords** no longer use a slightly biased random pick in the core generator.
 - **App file protocol** is confined strictly to the interface folder.
+
+### Dashboard and auto-lock
+
+- Live Activity refreshes by itself every 5 seconds; before, it loaded once. The audit chain line now runs the real check instead of always saying "Intact".
+- The inactivity lock now follows your mouse and keyboard. Before, it locked a fixed time after signing in, even while you were working. Pages that refresh by themselves do not keep the vault open.
+
+### Search and business contacts
+
+- "People who work **in** technology" found nobody, because "in" was read as the state of Indiana. Words such as in, or and me are words again.
+- Adding or editing a B2B contact always failed with a database error. Both work now.
 
 ### Image, face and document scanning
 

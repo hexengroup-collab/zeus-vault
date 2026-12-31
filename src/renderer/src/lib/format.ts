@@ -28,7 +28,7 @@ export function defaultAvatar(name: string): string {
   const ring = `hsl(${hue} 45% 38%)`
   const fg = '#F2F2F0'
   const ini = initials(name)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect width="256" height="256" fill="${bg}"/><rect x="10" y="10" width="236" height="236" fill="none" stroke="${ring}" stroke-width="4"/><circle cx="128" cy="128" r="78" fill="none" stroke="${ring}" stroke-width="2" stroke-dasharray="4 6" opacity="0.7"/><text x="128" y="152" font-family="'IBM Plex Mono',monospace" font-size="84" font-weight="600" fill="${fg}" text-anchor="middle">${ini}</text></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect width="256" height="256" fill="${bg}"/><rect x="10" y="10" width="236" height="236" fill="none" stroke="${ring}" stroke-width="4"/><circle cx="128" cy="128" r="78" fill="none" stroke="${ring}" stroke-width="2" stroke-dasharray="4 6" opacity="0.7"/><text x="128" y="152" font-family="'Atkinson Hyperlegible Mono',monospace" font-size="84" font-weight="600" fill="${fg}" text-anchor="middle">${ini}</text></svg>`
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }
 

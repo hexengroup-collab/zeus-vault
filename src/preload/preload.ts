@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { ZeusApi } from '../shared/api'
 
 const invoke = <T>(channel: string) => (payload?: unknown) =>
@@ -142,6 +142,7 @@ const api: ZeusApi = {
     verifyAudit: () => ipcRenderer.invoke('security:verifyAudit'),
   },
   window: {
+    setZoom: (factor) => webFrame.setZoomFactor(Math.min(1.3, Math.max(0.85, Number(factor) || 1))),
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:maximize'),
     close: () => ipcRenderer.invoke('window:close'),

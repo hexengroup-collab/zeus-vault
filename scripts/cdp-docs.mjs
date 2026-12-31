@@ -1,4 +1,5 @@
 // Captures one screenshot per route for documentation.
+import { jsString } from './js-string.mjs'
 import fs from 'node:fs'
 const TARGET = 'http://127.0.0.1:9222'
 const PASS = process.argv[2] ?? ''
@@ -71,14 +72,14 @@ const screens = [
 await goto('#/unlock', 900)
 let body = await bodyUpper()
 if (body.includes('SESSION SEALED')) {
-  await evalIn(`(() => { const el = document.querySelector('#unlock-password'); const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${JSON.stringify(PASS)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`)
+  await evalIn(`(() => { const el = document.querySelector('#unlock-password'); const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${jsString(PASS)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`)
   await evalIn(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.toUpperCase().includes('UNSEAL VAULT')); if (b) b.click() })()`)
   await new Promise((r) => setTimeout(r, 3000))
 }
 // Log in if needed
 body = await bodyUpper()
 if (body.includes('IDENTIFY YOURSELF')) {
-  await evalIn(`(() => { const u = document.querySelector('#username'); const p = document.querySelector('#password'); const d = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); d.set.call(u, process.env.ZV_USER ?? ''); u.dispatchEvent(new Event('input', { bubbles: true })); d.set.call(p, ${JSON.stringify(PASS)}); p.dispatchEvent(new Event('input', { bubbles: true })); return 'set' })()`)
+  await evalIn(`(() => { const u = document.querySelector('#username'); const p = document.querySelector('#password'); const d = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); d.set.call(u, process.env.ZV_USER ?? ''); u.dispatchEvent(new Event('input', { bubbles: true })); d.set.call(p, ${jsString(PASS)}); p.dispatchEvent(new Event('input', { bubbles: true })); return 'set' })()`)
   await evalIn(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.toUpperCase().includes('AUTHENTICATE')); if (b) b.click() })()`)
   await new Promise((r) => setTimeout(r, 3000))
 }

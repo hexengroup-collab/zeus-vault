@@ -44,6 +44,7 @@ export function VaultMark({ size = 32, className }: { size?: number; className?:
       <ellipse cx="34" cy="30" rx="13" ry="9" fill={`url(#${specId})`} opacity="0.85" transform="rotate(-28 34 30)" />
       {/* Molten gold bolt */}
       <path
+        className="zv-bolt"
         d="M 55.4 23.5 L 41.8 52.7 L 50.7 52.7 L 44.6 76.5 L 60.2 46.6 L 51.4 46.6 Z"
         fill={`url(#${boltId})`}
         stroke="#4A2412"

@@ -1,6 +1,6 @@
 /**
  * Stdio MCP shim for agents that speak stdio JSON-RPC
- * (Claude Code/Codex/Cursor when adding the raw app as an MCP server).
+ * (a coding agent or editor when adding the raw app as an MCP server).
  *
  * Usage (launched by an MCP client):
  *   Zeus Vault.exe --mcp-serve

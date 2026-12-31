@@ -1,31 +1,18 @@
 <div align="center">
 
-<img src="docs/assets/zeus-emblem.png" alt="Zeus Vault emblem" width="220" height="220" />
+<img src="docs/assets/hero.svg" alt="Zeus Vault. Your data. Your vault. Your control." width="100%" />
 
-# ZEUS VAULT
+<img src="docs/assets/credentials.svg" alt="Whole vault encrypted with AES-256. Argon2id passwords. Hash-chained audit. Works offline. Local agent access. MIT licence." width="100%" />
 
-### YOUR DATA. YOUR VAULT. YOUR CONTROL.
-
-**Encrypted Desktop Intelligence Profile Management**
-
-<div align="center">
-
-[![Version](https://img.shields.io/badge/version-1.2.0-e34b64?style=for-the-badge)](.)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-critical?style=for-the-badge)](.)
-[![Encryption](https://img.shields.io/badge/encryption-AES--256--GCM-d97757?style=for-the-badge)](#security-model)
-[![Hashing](https://img.shields.io/badge/hashing-Argon2id-d97757?style=for-the-badge)](#security-model)
-[![Keychain](https://img.shields.io/badge/keychain-OS--keychain-4F8A6B?style=for-the-badge)](#security-model)
-[![Audit](https://img.shields.io/badge/audit-hash--chained-4F8A6B?style=for-the-badge)](#security-model)
-[![Sessions](https://img.shields.io/badge/sessions-single--active--login-4F8A6B?style=for-the-badge)](#security-model)
-[![Telemetry](https://img.shields.io/badge/telemetry-none-black?style=for-the-badge)](#security-model)
-[![MCP](https://img.shields.io/badge/MCP-ready-d97757?style=for-the-badge)](#mcp-and-api-keys)
-[![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)](LICENSE)
+**[Download for Windows](https://github.com/hexengroup-collab/zeus-vault/releases/latest)** &nbsp;·&nbsp; [Watch the video](https://github.com/hexengroup-collab/zeus-vault/releases/latest/download/zeus-vault-demo.mp4) &nbsp;·&nbsp; [Security](#security-architecture) &nbsp;·&nbsp; [Agent access](#mcp-and-api-documentation)
 
 </div>
 
-A private encrypted dossier workstation for the desktop. Every profile is a structured record, every change is attributed, every field is copyable, and every paragraph of personal information is protected by machine-verified cryptography.
+A private, encrypted dossier workstation for the desktop. Scan an ID and the record writes itself: face, name, address and document number, matched to the person you already have. Every change is attributed, and nothing leaves your computer.
 
-</div>
+<img src="docs/assets/zeus-vault-demo.webp" alt="Signing in, searching in plain language, scanning an ID card, opening the new dossier and finding the same face again" width="100%" />
+
+<sub>Recorded in the real app with fictional demo data. The portrait is a museum painting in the public domain ([credit](#image-credits)).</sub>
 
 ---
 
@@ -33,16 +20,16 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 
 | Icon | Component | Implementation | Verified by |
 | --- | --- | --- | --- |
-| <img src="docs/assets/encryption-lock.png" alt="Encryption" width="64" /> | Full database encryption | The whole vault file is AES-256 encrypted, including names, photos, scans and the search index. Passwords get a second layer of AES-256-GCM field encryption | Security Center: encryption card |
-| <img src="docs/assets/fingerprint-security.png" alt="Password hashing" width="64" /> | Argon2id password hashing | m=32MB, t=3, p=1, 32 byte output, never stored plaintext | Security Center, user management |
-| <img src="docs/assets/identity-key.png" alt="OS secure keychain" width="64" /> | OS secure keychain | Master key wrapped by the platform credential store | Security Center: key protection row |
-| <img src="docs/assets/secure-database.png" alt="Database binding" width="64" /> | Database binding | Key fingerprint must match the database, or the vault refuses to open | Opening a mismatched database |
-| <img src="docs/assets/identity-key.png" alt="Session control" width="64" /> | Single active session | A newer login revokes the previous session instantly | My Account > Sessions |
-| <img src="docs/assets/audit-ledger.png" alt="Hash-chained audit ledger" width="64" /> | Hash-chained audit ledger | Every event links to the previous entry hash; the chain is verified on demand | Security Center > Verify Audit Chain |
-| <img src="docs/assets/offline-infrastructure.png" alt="Local-first storage" width="64" /> | Local-first storage | Offline SQLite database, exportable backups, no cloud account | Settings > Database |
-| <img src="docs/assets/integrity-verification.png" alt="Integrity verification" width="64" /> | Integrity verification | PRAGMA quick_check, foreign key sweep, decrypt spot-check | Security Center > Run Integrity Check |
-| <img src="docs/assets/mcp-network.png" alt="MCP agent access" width="64" /> | MCP agent access | Loopback-only MCP server with dashboard API keys | Settings > MCP Layer, Overview API Keys |
-| <img src="docs/assets/security-shield.png" alt="Inactivity lock" width="64" /> | Inactivity lock | Vault seals after a configurable idle window; the seal survives refreshes | Lock the vault and reload the page |
+| <img src="docs/assets/encryption-lock.svg" alt="Encryption" width="44" /> | Full database encryption | The whole vault file is AES-256 encrypted, including names, photos, scans and the search index. Passwords get a second layer of AES-256-GCM field encryption | Security Center: encryption card |
+| <img src="docs/assets/fingerprint-security.svg" alt="Password hashing" width="44" /> | Argon2id password hashing | m=32MB, t=3, p=1, 32 byte output, never stored plaintext | Security Center, user management |
+| <img src="docs/assets/identity-key.svg" alt="OS secure keychain" width="44" /> | OS secure keychain | Master key wrapped by the platform credential store | Security Center: key protection row |
+| <img src="docs/assets/secure-database.svg" alt="Database binding" width="44" /> | Database binding | Key fingerprint must match the database, or the vault refuses to open | Opening a mismatched database |
+| <img src="docs/assets/session-control.svg" alt="Session control" width="44" /> | Single active session | A newer login revokes the previous session instantly | My Account > Sessions |
+| <img src="docs/assets/audit-ledger.svg" alt="Hash-chained audit ledger" width="44" /> | Hash-chained audit ledger | Every event links to the previous entry hash; the chain is verified on demand | Security Center > Verify Audit Chain |
+| <img src="docs/assets/offline-infrastructure.svg" alt="Local-first storage" width="44" /> | Local-first storage | Offline SQLite database, exportable backups, no cloud account | Settings > Database |
+| <img src="docs/assets/integrity-verification.svg" alt="Integrity verification" width="44" /> | Integrity verification | PRAGMA quick_check, foreign key sweep, decrypt spot-check | Security Center > Run Integrity Check |
+| <img src="docs/assets/mcp-network.svg" alt="MCP agent access" width="44" /> | MCP agent access | Loopback-only MCP server with dashboard API keys | Settings > MCP Layer, Overview API Keys |
+| <img src="docs/assets/security-shield.svg" alt="Inactivity lock" width="44" /> | Inactivity lock | Vault seals after a configurable idle window; the seal survives refreshes | Lock the vault and reload the page |
 
 **Design principles**
 
@@ -87,18 +74,20 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 
 | Icon | Feature | What it does |
 | --- | --- | --- |
-| <img src="docs/assets/security-shield.png" alt="Shield" width="48" /> | Encrypted Profile Management | Unlimited structured dossiers with single-field name, auto-generated `ZV-YYYY-NNNNNN` IDs, custom fields, tags, categories, and per-field history |
-| <img src="docs/assets/mcp-network.png" alt="Network" width="48" /> | Natural Language Search | Type sentences like "people from Bangladesh who work in technology" and get a structured interpretation with filters, or plain keywords with fuzzy matching |
-| <img src="docs/assets/fingerprint-security.png" alt="Fingerprint" width="48" /> | Deterministic NLP Extraction | Paste free text and get typed fields with semantic category and confidence, verified before saving |
-| <img src="docs/assets/identity-key.png" alt="Key" width="48" /> | B2B Contact Intelligence | Separate business contact book with industry, website, type of work needed, primary contact, and status (Lead / Active / Dormant) |
-| <img src="docs/assets/integrity-verification.png" alt="Verification" width="48" /> | Security Center | Envelope encryption fingerprints, integrity checks, audit chain verification, sessions, login ledger |
-| <img src="docs/assets/audit-ledger.png" alt="Ledger" width="48" /> | Audit Trail | Append-only hash-chained ledger with per-field change history for every profile |
-| <img src="docs/assets/mcp-network.png" alt="MCP" width="48" /> | MCP Server Integration | Loopback-only MCP server with bearer API keys and 29 tools over the same typed API |
-| <img src="docs/assets/identity-key.png" alt="API keys" width="48" /> | API Key Management | Issue named keys from the dashboard, read-only or read and write, optional password access and expiry, copy once at creation, track last use, revoke any time |
-| <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Import and Export | CSV, JSON, XLSX import wizard with column mapping and duplicate detection; annotated exports plus encrypted backups. Dossier PDF as a printable summary (5 pages at most) or a complete digital copy, in any script |
-| <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Backup and Restore | Encrypted point-in-time snapshots, plus a passphrase-protected recovery backup that restores on another computer. Verified before restore, with a safety copy and rollback |
-| <img src="docs/assets/security-shield.png" alt="Roles" width="48" /> | Role-Based Access | Administrator, Standard, Read-Only roles, enforced server-side |
-| <img src="docs/assets/encryption-lock.png" alt="Session lock" width="48" /> | Lock and Sessions | Persisted manual lock, single active session per user, 90-day trusted device sessions, inactivity vault sealing |
+| <img src="docs/assets/id-scan.svg" alt="Scan ID" width="44" /> | Scan ID | Reads the face and every field from a passport, licence or ID card, then updates the matching dossier or creates a new one after your review |
+| <img src="docs/assets/person-finder.svg" alt="Person Finder" width="44" /> | Person Finder | Finds every face in a photo and names the people you already have, or says plainly that there is no confident match |
+| <img src="docs/assets/security-shield.svg" alt="Shield" width="44" /> | Encrypted Profile Management | Unlimited structured dossiers with single-field name, auto-generated `ZV-YYYY-NNNNNN` IDs, custom fields, tags, categories, and per-field history |
+| <img src="docs/assets/language-search.svg" alt="Network" width="44" /> | Natural Language Search | Type sentences like "people from Bangladesh who work in technology" and get a structured interpretation with filters, or plain keywords with fuzzy matching |
+| <img src="docs/assets/fingerprint-security.svg" alt="Fingerprint" width="44" /> | Deterministic NLP Extraction | Paste free text and get typed fields with semantic category and confidence, verified before saving |
+| <img src="docs/assets/business-contacts.svg" alt="Key" width="44" /> | B2B Contact Intelligence | Separate business contact book with industry, website, type of work needed, primary contact, and status (Lead / Active / Dormant) |
+| <img src="docs/assets/integrity-verification.svg" alt="Verification" width="44" /> | Security Center | Envelope encryption fingerprints, integrity checks, audit chain verification, sessions, login ledger |
+| <img src="docs/assets/audit-ledger.svg" alt="Ledger" width="44" /> | Audit Trail | Append-only hash-chained ledger with per-field change history for every profile |
+| <img src="docs/assets/mcp-network.svg" alt="MCP" width="44" /> | MCP Server Integration | Loopback-only MCP server with bearer API keys and 29 tools over the same typed API |
+| <img src="docs/assets/identity-key.svg" alt="API keys" width="44" /> | API Key Management | Issue named keys from the dashboard, read-only or read and write, optional password access and expiry, copy once at creation, track last use, revoke any time |
+| <img src="docs/assets/import-export.svg" alt="Database" width="44" /> | Import and Export | CSV, JSON, XLSX import wizard with column mapping and duplicate detection; annotated exports plus encrypted backups. Dossier PDF as a printable summary (5 pages at most) or a complete digital copy, in any script |
+| <img src="docs/assets/backup-restore.svg" alt="Database" width="44" /> | Backup and Restore | Encrypted point-in-time snapshots, plus a passphrase-protected recovery backup that restores on another computer. Verified before restore, with a safety copy and rollback |
+| <img src="docs/assets/roles.svg" alt="Roles" width="44" /> | Role-Based Access | Administrator, Standard, Read-Only roles, enforced server-side |
+| <img src="docs/assets/session-control.svg" alt="Session lock" width="44" /> | Lock and Sessions | Persisted manual lock, single active session per user, 90-day trusted device sessions, inactivity vault sealing |
 
 ---
 
@@ -185,6 +174,18 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 <tr>
   <td width="50%">
 
+![Scan ID](docs/screenshots/scan-id.jpg)
+
+  </td>
+  <td width="50%">
+
+![Person Finder](docs/screenshots/person-finder.jpg)
+
+  </td>
+</tr>
+<tr>
+  <td width="50%">
+
 ![Login](docs/screenshots/login.jpg)
 
   </td>
@@ -256,7 +257,11 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 </tr>
 </table>
 
-All captures are real product screens at 1920x1080. Source files live in [docs/screenshots](docs/screenshots).
+All captures are real product screens with fictional demo data. Source files live in [docs/screenshots](docs/screenshots).
+
+### Image credits
+
+The face on the specimen ID card and in Person Finder is *Portrait of a Man* by Velázquez, about 1650, from [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/437875), in the public domain. Icons are from [Lucide](https://lucide.dev) (ISC licence). Typefaces are Atkinson Hyperlegible and Sofia Sans (SIL Open Font License).
 
 ---
 

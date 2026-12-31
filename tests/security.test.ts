@@ -92,6 +92,17 @@ describe('session locking', () => {
     expect(ctx.auth.session).toBeNull()
   })
 
+  it('stays open while there is activity', () => {
+    const ctx = makeContext()
+    ctx.settings.update({ inactivityLockMinutes: 1 }, 'admin')
+    ctx.auth.login('admin', 'CorrectHorse#9')
+    const inner = ctx.auth as unknown as { current: { lastActivityAt: string }; lastTouch: number }
+    inner.current.lastActivityAt = new Date(Date.now() - 10 * 60_000).toISOString()
+    inner.lastTouch = 0
+    ctx.auth.touch()
+    expect(ctx.auth.checkVaultTimeout()).toBe(false)
+  })
+
   it('revokes all other sessions on password change', () => {
     const ctx = makeContext()
     ctx.settings.update({ singleSession: false }, 'admin')

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { gsap } from 'gsap'
+import { ScanLoader } from '@/components/ScanLoader'
+import { VaultCore } from '@/components/VaultCore'
+import { CountUp } from '@/components/CountUp'
 import {
   ArrowRight,
   Archive,
@@ -31,26 +34,34 @@ import { copyText } from '@/lib/clipboard'
 export function Overview() {
   const navigate = useNavigate()
   const { user } = useSession()
-  const { data, loading } = useAsync(() => call(zeus.dashboard.overview()), [])
+  const { data, loading, setData } = useAsync(() => call(zeus.dashboard.overview()), [])
+  const { data: chain, error: chainError } = useAsync(() => call(zeus.audit.verify()), [])
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(t)
   }, [])
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      if (!document.hidden) void call(zeus.dashboard.overview()).then(setData).catch(() => undefined)
+    }, 5_000)
+    return () => window.clearInterval(t)
+  }, [setData])
   const localHour = new Date(now).getHours()
   const daypart = localHour < 12 ? 'MORNING' : localHour < 18 ? 'AFTERNOON' : 'EVENING'
 
+  const ready = !!data
   const statRefs = useRef<(HTMLDivElement | null)[]>([])
   useEffect(() => {
-    if (!data) return
+    if (!ready) return
     statRefs.current.forEach((el, i) => {
       if (!el) return
       gsap.fromTo(el, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.45, delay: i * 0.05, ease: 'power3.out' })
     })
-  }, [data])
+  }, [ready])
 
   if (loading || !data) {
-    return <div className="flex h-full items-center justify-center font-mono text-[10px] uppercase tracking-[0.4em] text-vault-muted">Compiling dossier index…</div>
+    return <ScanLoader className="h-full" steps={['Opening the archive', 'Counting dossiers']} />
   }
 
   const s = data.stats
@@ -68,15 +79,16 @@ export function Overview() {
   return (
     <div className="vault-scroll min-h-full">
       {/* Command strip */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-vault-border-soft px-6 pb-5 pt-6">
-        <div>
+      <div className="relative flex flex-wrap items-end justify-between gap-4 overflow-hidden border-b border-vault-border-soft px-6 pb-5 pt-6">
+        <VaultCore />
+        <div className="relative">
           <div className="micro-label">Operational Overview · Local {daypart} · {formatTimestamp(new Date().toISOString(), 'military')}</div>
           <h1 className="mt-1.5 font-condensed text-5xl font-bold leading-none tracking-tight text-vault-text">
             GOOD {daypart},<br />
             <span className="text-vault-red">{(user?.fullName.split(' ')[0] ?? 'Operator').toUpperCase()}</span>
           </h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="relative flex items-center gap-2">
           <button className="vault-btn" onClick={() => navigate('/search')}><Search size={12} /> Search</button>
           <button className="vault-btn" onClick={() => navigate('/export')}><Download size={12} /> Export</button>
           <button className="vault-btn vault-btn-primary" onClick={() => navigate('/profiles/new')}><PlusCircle size={12} /> New Dossier</button>
@@ -92,7 +104,7 @@ export function Overview() {
             className="group bg-[#0C0E11] px-4 py-4 transition-colors hover:bg-[#0E1014]"
           >
             <div className="micro-label !text-[8px]">{stat.label}</div>
-            <div className={`stat-number mt-1.5 text-4xl leading-none ${stat.tone}`}>{stat.value}</div>
+            <div className={`stat-number mt-1.5 text-4xl leading-none ${stat.tone}`}><CountUp value={stat.value} /></div>
             {stat.delta && <div className="mt-1 font-mono text-[8.5px] text-vault-text2">{stat.delta} vs prior 30d</div>}
           </div>
         ))}
@@ -179,13 +191,13 @@ export function Overview() {
             <div className="flex items-center justify-between border-b border-vault-border-soft px-4 py-3">
               <div>
                 <div className="micro-label">03 - Trace</div>
-                <h2 className="font-condensed text-lg font-semibold uppercase tracking-[0.12em] text-vault-text">Live Activity</h2>
+                <h2 className="font-condensed text-lg font-semibold uppercase tracking-[0.12em] text-vault-text flex items-center gap-2">Live Activity <span className="status-dot zv-live bg-vault-red" /></h2>
               </div>
               <button className="font-mono text-[9px] uppercase tracking-[0.2em] text-vault-red hover:underline" onClick={() => navigate('/activity')}>Logs →</button>
             </div>
             <div className="vault-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2">
               {data.latestActivity.map((a) => (
-                <div key={a.id} className="border-b border-white/[0.05] px-1 py-2 last:border-b-0">
+                <div key={a.id} className="tick-in border-b border-white/[0.05] px-1 py-2 last:border-b-0">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[8px] uppercase tracking-[0.16em] text-vault-amber/90">{a.eventType.replace(/_/g, ' ')}</span>
                     <span className="font-mono text-[8px] text-vault-muted">{relativeTime(a.createdAt)}</span>
@@ -198,7 +210,11 @@ export function Overview() {
             <div className="border-t border-vault-border-soft px-4 py-2.5">
               <div className="flex items-center justify-between font-mono text-[8px] uppercase tracking-[0.2em] text-vault-muted">
                 <span>Audit chain</span>
-                <span className="flex items-center gap-1.5 text-vault-green"><span className="status-dot bg-vault-green" /> Intact</span>
+                {chain ? (
+                  <span className={`flex items-center gap-1.5 ${chain.ok ? 'text-vault-green' : 'text-vault-red'}`}><span className={`status-dot ${chain.ok ? 'bg-vault-green' : 'bg-vault-red'}`} /> {chain.ok ? `Verified · ${chain.checked}` : 'Broken'}</span>
+                ) : (
+                  <span>{chainError ? 'Not checked' : 'Checking…'}</span>
+                )}
               </div>
             </div>
           </div>
@@ -369,7 +385,7 @@ function Distribution({
             {r.color && <span className="h-2 w-2 rounded-full" style={{ background: r.color }} />}
             <span className="w-24 truncate text-[10px] text-vault-text2">{r.label}</span>
             <div className="h-[3px] flex-1 bg-white/[0.06]">
-              <div className="h-full bg-vault-red/80" style={{ width: `${Math.round((r.count / r.max) * 100)}%` }} />
+              <div className="zv-bar h-full bg-vault-red/80" style={{ width: `${Math.round((r.count / r.max) * 100)}%` }} />
             </div>
             <span className="w-6 text-right font-mono text-[9px] text-vault-text2">{r.count}</span>
           </div>

@@ -1,3 +1,4 @@
+import { ScanLoader } from '@/components/ScanLoader'
 import { FormEvent, useMemo, useState } from 'react'
 import { FolderPlus, Pencil, Trash2, Users2 } from 'lucide-react'
 import { call, zeus, ApiFailure } from '@/lib/api'
@@ -28,7 +29,7 @@ export function Categories() {
         <button className="vault-btn vault-btn-primary" onClick={() => setEditTarget('new')}><FolderPlus size={12} /> New Category</button>
       </div>
 
-      {loading && <div className="py-12 text-center font-mono text-[10px] uppercase tracking-[0.35em] text-vault-muted">Loading taxonomy…</div>}
+      {loading && <ScanLoader className="py-12" size={72} steps={['Loading taxonomy']} />}
 
       <div className="mt-4 grid grid-cols-1 gap-px border border-vault-border-soft bg-white/[0.04] md:grid-cols-2 xl:grid-cols-4">
         {(categories ?? []).map((c) => (

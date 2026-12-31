@@ -1,3 +1,4 @@
+import { jsString } from './js-string.mjs'
 // Navigates to the B2B Contacts screen and reports table contents.
 const TARGET = 'http://127.0.0.1:9222'
 async function getTargets() {
@@ -25,7 +26,7 @@ const evalIn = async (expr) => {
 const PASS = process.argv[2] ?? ''
 await evalIn(`location.hash = '#/unlock'`)
 await new Promise((r) => setTimeout(r, 800))
-await evalIn(`(() => { const el = document.querySelector('#unlock-password'); const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${JSON.stringify(PASS)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`)
+await evalIn(`(() => { const el = document.querySelector('#unlock-password'); const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value'); desc.set.call(el, ${jsString(PASS)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return 'set' })()`)
 await evalIn(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.toUpperCase().includes('UNSEAL VAULT')); if (b) { b.click(); return 'clicked' } return 'missing' })()`)
 await new Promise((r) => setTimeout(r, 3000))
 console.log('unlock body:', await evalIn('document.body.innerText.replace(/\\s+/g, " ").trim().slice(0, 200)'))

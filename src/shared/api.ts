@@ -188,6 +188,8 @@ export interface ZeusApi {
     verifyAudit: () => Promise<ApiResult<{ ok: boolean; checked: number; brokenAt: string | null }>>
   }
   window: {
+    /** Scales the whole page and lays it out again, so it always fills the window. */
+    setZoom: (factor: number) => void
     minimize: () => Promise<ApiResult<{ ok: boolean }>>
     toggleMaximize: () => Promise<ApiResult<{ maximized: boolean }>>
     close: () => Promise<ApiResult<{ ok: boolean }>>
