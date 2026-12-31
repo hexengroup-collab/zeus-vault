@@ -5,6 +5,10 @@
     "correctness": "error",
     "suspicious": "warn"
   },
+  "rules": {
+    "unicorn/consistent-function-scoping": "off",
+    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css", "@fontsource/**", "@fontsource-variable/**"] }]
+  },
   "ignorePatterns": ["dist/**", "dist-electron/**", "release/**", "node_modules/**", "src/renderer/public/**"],
   "overrides": [
     {

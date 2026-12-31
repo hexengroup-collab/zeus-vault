@@ -172,6 +172,9 @@ export interface CustomField {
   type: 'text' | 'number' | 'date' | 'url' | 'secret'
 }
 
+/** 'print' stays within five pages; 'digital' holds everything. */
+export type DossierPdfMode = 'print' | 'digital'
+
 export interface SocialLink {
   id?: string
   label: string

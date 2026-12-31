@@ -98,8 +98,8 @@ async function getLandmarker(): Promise<Landmarker> {
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('Could not read the image.'))
+    img.addEventListener('load', () => resolve(img))
+    img.addEventListener('error', () => reject(new Error('Could not read the image.')))
     img.src = src
   })
 }

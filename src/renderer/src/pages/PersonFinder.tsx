@@ -68,8 +68,8 @@ export function PersonFinder() {
       const detected = await detectPeople(url)
       const probe = new Image()
       await new Promise<void>((res) => {
-        probe.onload = () => res()
-        probe.onerror = () => res()
+        probe.addEventListener('load', () => res())
+        probe.addEventListener('error', () => res())
         probe.src = url
       })
       setDims({ w: probe.naturalWidth, h: probe.naturalHeight })

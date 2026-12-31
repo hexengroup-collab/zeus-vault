@@ -68,7 +68,7 @@ describe('ID scan', () => {
     expect(d.custom.fields.map((f) => [f.label, f.value])).toContainEqual(['ID card number', '1990 2233 4455'])
     expect(d.attachments).toHaveLength(1)
     expect(d.avatar).toBeTruthy()
-    for (let i = 0; i < 200 && ctx.photos.status(ctx.admin).done < 2; i++) await new Promise((r) => setTimeout(r, 20))
+    for (let i = 0; i < 200 && ctx.photos.status(ctx.admin).done < 2; i++) await new Promise((next) => setTimeout(next, 20))
     expect((await ctx.photos.matchFace('', null, face(0.1)))[0]).toMatchObject({ profileId: id, name: 'Maria Gonzalez' })
   }, 60_000)
 
@@ -188,7 +188,7 @@ describe('face acceptance', () => {
     expect(await ctx.photos.matchFace('', null, face(0.22))).toEqual([]) // typical distance between two different people
     expect((await ctx.photos.matchFace('', null, face(0.08)))[0].profileId).toBe(a)
     await mk('Second Person', 0.02)
-    for (let i = 0; i < 200 && ctx.photos.status(ctx.admin).done < 2; i++) await new Promise((r) => setTimeout(r, 20))
+    for (let i = 0; i < 200 && ctx.photos.status(ctx.admin).done < 2; i++) await new Promise((next) => setTimeout(next, 20))
     expect((await ctx.photos.matchFace('', null, face(0.01)))[0].score).toBeLessThan(70)
     expect(faceScore(0.15)).toBe(85)
     expect(faceScore(FACE_POSSIBLE)).toBe(70)

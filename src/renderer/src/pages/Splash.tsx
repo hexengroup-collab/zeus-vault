@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { VaultMark } from '@/components/VaultMark'
-import gsap from 'gsap'
+import { gsap } from 'gsap'
 import { useRef } from 'react'
 
 export function Splash() {

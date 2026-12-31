@@ -826,7 +826,7 @@ export class ProfilesService {
       [profileId, input.custom.personalNotes, input.custom.internalNotes, JSON.stringify(input.custom.personalTags ?? []), now],
     )
     this.db.run('DELETE FROM profile_custom_fields WHERE profile_id = ?', [profileId])
-    for (const f of input.custom.fields.filter((f) => f.label.trim())) {
+    for (const f of input.custom.fields.filter((x) => x.label.trim())) {
       const secret = f.type === 'secret'
       this.db.run(
         'INSERT INTO profile_custom_fields(id, profile_id, label, value, value_enc, field_type, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?)',

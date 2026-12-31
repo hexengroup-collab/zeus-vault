@@ -97,8 +97,8 @@ export function Categories() {
                     toastOk('Category retired', deleteTarget.name)
                     setDeleteTarget(null)
                     reload()
-                  } catch (e) {
-                    const msg = e instanceof ApiFailure ? e.message : 'Delete failed.'
+                  } catch (err) {
+                    const msg = err instanceof ApiFailure ? err.message : 'Delete failed.'
                     toastError('Delete blocked', msg)
                   }
                 }}
@@ -143,8 +143,8 @@ function CategoryModal({ target, onClose, onSaved }: { target: CategoryRecord | 
         toastOk('Category created', name.trim())
       }
       onSaved()
-    } catch (e) {
-      toastError('Save failed', e instanceof Error ? e.message : undefined)
+    } catch (err) {
+      toastError('Save failed', err instanceof Error ? err.message : undefined)
     } finally {
       setSaving(false)
     }

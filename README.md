@@ -95,7 +95,7 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 | <img src="docs/assets/audit-ledger.png" alt="Ledger" width="48" /> | Audit Trail | Append-only hash-chained ledger with per-field change history for every profile |
 | <img src="docs/assets/mcp-network.png" alt="MCP" width="48" /> | MCP Server Integration | Loopback-only MCP server with bearer API keys and 29 tools over the same typed API |
 | <img src="docs/assets/identity-key.png" alt="API keys" width="48" /> | API Key Management | Issue named keys from the dashboard, read-only or read and write, optional password access and expiry, copy once at creation, track last use, revoke any time |
-| <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Import and Export | CSV, JSON, XLSX import wizard with column mapping and duplicate detection; annotated exports plus encrypted backups |
+| <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Import and Export | CSV, JSON, XLSX import wizard with column mapping and duplicate detection; annotated exports plus encrypted backups. Dossier PDF as a printable summary (5 pages at most) or a complete digital copy, in any script |
 | <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Backup and Restore | Encrypted point-in-time snapshots, plus a passphrase-protected recovery backup that restores on another computer. Verified before restore, with a safety copy and rollback |
 | <img src="docs/assets/security-shield.png" alt="Roles" width="48" /> | Role-Based Access | Administrator, Standard, Read-Only roles, enforced server-side |
 | <img src="docs/assets/encryption-lock.png" alt="Session lock" width="48" /> | Lock and Sessions | Persisted manual lock, single active session per user, 90-day trusted device sessions, inactivity vault sealing |
@@ -364,7 +364,8 @@ src/
       users.ts         admin user management
       categories.ts    custom profile categories
       search.ts        NL query translation and saved searches
-      transfer.ts      CSV/JSON/XLSX import, exports, dossier PDFs
+      transfer.ts      CSV/JSON/XLSX import, exports, exports
+      dossierpdf.ts    printed dossier and profile list layout
       backup.ts        encrypted snapshots, restore, retention
       restore.ts       backup verification, recovery backup restore, rollback
       photos.ts        photo fingerprints, image search, face matching
@@ -427,7 +428,7 @@ Transport: Streamable HTTP (stateless). The server listens only on loopback and 
 - Keys are stored **hashed** (SHA-256) with a display hint of their last four characters, never in plaintext.
 - Each key belongs to the user who issued it; tools run with that user's role. Revoke any time from the same card.
 - Choose per key: **read only** or **read and write**, whether it **may read stored passwords** (off by default), and an optional **expiry**. Keys made before 1.2.0 keep the access they had.
-- API keys **keep working while the vault is locked**. To stop them when it locks, turn off **Settings > MCP Layer > API keys work while the vault is locked**.
+- API keys **keep working while the vault is locked**. To stop them when it locks, turn off **Settings > Security & Session > MCP Layer > API keys work while the vault is locked**.
 - Restoring a backup revokes all API keys, so a key you revoked earlier cannot come back.
 - The Settings MCP card shows state, port, endpoint, and client config template. Enabled state can be toggled there; key management stays on the dashboard.
 

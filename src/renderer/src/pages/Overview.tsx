@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import gsap from 'gsap'
+import { gsap } from 'gsap'
 import {
   ArrowRight,
   Archive,

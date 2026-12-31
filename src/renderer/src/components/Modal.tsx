@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import gsap from 'gsap'
+import { gsap } from 'gsap'
 import { X } from 'lucide-react'
 
 export function Modal({

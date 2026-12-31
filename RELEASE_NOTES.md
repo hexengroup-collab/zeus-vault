@@ -35,6 +35,13 @@
 - Search results open the exact image or document. Text searches also list documents that mention your words, and semantic results show names.
 - The top search bar works while the search page is already open, and names in any script (such as José or রহিম) are searchable.
 
+### Dossier PDF
+
+- **Two versions to choose from.** **For printing** has the essentials on at most 5 pages and lists what was left out, with the section in Zeus where you find it. **Digital copy** has everything: all pictures, the text read from scans, all notes and custom fields, and the change history.
+- **New layout** with photo, ID document details, address, work, social links, tags, file list and page numbers. Before, most of these were missing.
+- **The name is readable again** (it was printed almost white on white), long values wrap instead of being cut off, and names in any script such as রহিম work; they made the export fail before.
+- Passwords and secret fields are only printed when you ask for them. The profile list PDF got the same treatment.
+
 ### Backup and restore
 
 - **Recovery backup**: one file, protected by a passphrase, that restores the vault on another computer or after Windows is reinstalled. Without the passphrase it cannot be opened, so keep it safe.

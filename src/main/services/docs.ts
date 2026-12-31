@@ -202,14 +202,14 @@ export class DocsService {
     )
     return rows
       .map((r) => {
-        const text = flat(r.text)
-        const lower = text.toLowerCase()
+        const page = flat(r.text)
+        const lower = page.toLowerCase()
         const exact = lower.indexOf(phrase)
         const idx = Math.max(0, exact >= 0 ? exact : lower.indexOf(terms[0]))
-        const snippet = text.slice(Math.max(0, idx - 40), idx + phrase.length + 80).trim()
+        const snippet = page.slice(Math.max(0, idx - 40), idx + phrase.length + 80).trim()
         return { exact: exact >= 0, hit: { attachmentId: r.attachment_id, profileId: r.profile_id, name: r.name, snippet } }
       })
-      .sort((a, b) => Number(b.exact) - Number(a.exact))
+      .toSorted((a, b) => Number(b.exact) - Number(a.exact))
       .map((r) => r.hit)
   }
 }

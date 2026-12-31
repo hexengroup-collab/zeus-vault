@@ -161,7 +161,7 @@ export interface ZeusApi {
     preview: (filePath: string) => Promise<ApiResult<ImportPreview>>
     execute: (payload: { filePath: string; mapping: Record<string, string> }) => Promise<ApiResult<ImportResult>>
     exportProfiles: (payload: { ids?: string[]; filters?: ProfileFilters; format: 'csv' | 'json' | 'xlsx' | 'pdf'; includeSensitive: boolean; targetPath?: string }) => Promise<ApiResult<{ filePath: string; count: number }>>
-    exportDossier: (payload: { id: string; includeSensitive: boolean; targetPath?: string }) => Promise<ApiResult<{ filePath: string }>>
+    exportDossier: (payload: { id: string; mode: import('./types').DossierPdfMode; includeSensitive: boolean; targetPath?: string }) => Promise<ApiResult<{ filePath: string; pages: number }>>
     showItem: (filePath: string) => Promise<ApiResult<{ ok: boolean }>>
   }
   backup: {

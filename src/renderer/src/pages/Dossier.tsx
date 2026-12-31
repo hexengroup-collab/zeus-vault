@@ -1,6 +1,6 @@
 import { ChangeEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import gsap from 'gsap'
+import { gsap } from 'gsap'
 import {
   Archive,
   ArrowLeft,
@@ -28,6 +28,8 @@ import { FlagIcon } from '@/components/FlagIcon'
 import { Section } from '@/components/Section'
 import { FieldRow } from '@/components/FieldRow'
 import { ConfirmModal } from '@/components/ConfirmModal'
+import { Modal } from '@/components/Modal'
+import type { DossierPdfMode } from '@shared/types'
 import { MediaViewer, type MediaItem } from '@/components/MediaViewer'
 import { toastError, toastInfo, toastOk } from '@/stores/toast'
 import { formatTimestamp, relativeTime } from '@shared/time'
@@ -47,6 +49,10 @@ export function Dossier() {
   // The open image or document lives in the address, so links can point at it and Back works.
   const [params, setParams] = useSearchParams()
   const openMedia = (mediaId: string | null, replace = false) => setParams(mediaId ? { media: mediaId } : {}, { replace })
+  const [pdfOpen, setPdfOpen] = useState(false)
+  const [pdfMode, setPdfMode] = useState<DossierPdfMode>('print')
+  const [pdfSecrets, setPdfSecrets] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [tab, setTab] = useState<'history' | 'audit'>('history')
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [hoveredZoom, setHoveredZoom] = useState(false)
@@ -169,13 +175,18 @@ export function Dossier() {
     toastOk(ok ? 'Full dossier copied' : 'Copy failed', d.profileCode)
   }
   const exportPdf = async () => {
+    if (exporting) return
+    setExporting(true)
     try {
-      const picked = await call(zeus.importexport.pickSave({ format: 'pdf', defaultName: `dossier-${d.profileCode}.pdf` }))
+      const picked = await call(zeus.importexport.pickSave({ format: 'pdf', defaultName: `dossier-${d.profileCode}${pdfMode === 'digital' ? '-full' : ''}.pdf` }))
       if (!picked) return
-      const result = await call(zeus.importexport.exportDossier({ id: d.id, includeSensitive: false, targetPath: picked.filePath }))
-      toastOk('Dossier exported', result.filePath)
+      const result = await call(zeus.importexport.exportDossier({ id: d.id, mode: pdfMode, includeSensitive: pdfSecrets, targetPath: picked.filePath }))
+      setPdfOpen(false)
+      toastOk(`Dossier exported, ${result.pages} ${result.pages === 1 ? 'page' : 'pages'}`, result.filePath)
     } catch (e) {
       toastError('Export failed', e instanceof Error ? e.message : undefined)
+    } finally {
+      setExporting(false)
     }
   }
   const onAttachment = async (e: ChangeEvent<HTMLInputElement>, kind: 'attachment' | 'gallery-image') => {
@@ -183,7 +194,7 @@ export function Dossier() {
     e.target.value = ''
     if (!file) return
     const reader = new FileReader()
-    reader.onload = async () => {
+    reader.addEventListener('load', async () => {
       try {
         const dataUrl = String(reader.result)
         if (kind === 'attachment') {
@@ -216,7 +227,7 @@ export function Dossier() {
       } catch (err) {
         toastError('Upload rejected', err instanceof Error ? err.message : undefined)
       }
-    }
+    })
     reader.readAsDataURL(file)
   }
 
@@ -271,7 +282,7 @@ export function Dossier() {
               {!isReadOnly && <button className="vault-btn" onClick={() => void doDuplicate()}><Copy size={12} /> Duplicate</button>}
               {!isReadOnly && <button className="vault-btn" onClick={() => void setInheritOpen(true)}><ScanFace size={12} /> Inherit face data</button>}
               <button className="vault-btn" onClick={() => void copyAll()}><Copy size={12} /> Copy All</button>
-              <button className="vault-btn" onClick={() => void exportPdf()}><Download size={12} /> Dossier PDF</button>
+              {!isReadOnly && <button className="vault-btn" onClick={() => { setPdfSecrets(false); setPdfOpen(true) }}><Download size={12} /> Dossier PDF</button>}
               {!isReadOnly && (
                 <button className="vault-btn" onClick={() => setConfirmArchive(true)}>
                   {d.status === 'archived' ? <><RotateCcw size={12} /> Restore</> : <><Archive size={12} /> Archive</>}
@@ -579,6 +590,26 @@ export function Dossier() {
 
       <MediaViewer items={media} activeId={params.get('media')} onSelect={(mediaId) => openMedia(mediaId, true)} onClose={() => openMedia(null, true)} />
 
+      <Modal open={pdfOpen} onClose={() => setPdfOpen(false)} title="Dossier PDF" subtitle={d.profileCode}>
+        <div className="space-y-2" role="radiogroup" aria-label="PDF version">
+          {([
+            ['print', 'For printing', 'The essentials on 5 pages at most. Anything left out is listed, with where to find it in Zeus.'],
+            ['digital', 'Digital copy', 'Everything in the dossier: all pictures, scanned text, notes and the change history. As many pages as it takes.'],
+          ] as const).map(([mode, name, text]) => (
+            <button key={mode} type="button" role="radio" aria-checked={pdfMode === mode} onClick={() => setPdfMode(mode)} className={`block w-full border px-3 py-2.5 text-left transition-colors ${pdfMode === mode ? 'border-vault-red/60 bg-vault-red/[0.06]' : 'border-white/[0.07] hover:border-white/20'}`}>
+              <span className="block text-[12.5px] text-vault-text">{name}</span>
+              <span className="mt-0.5 block text-[11px] leading-relaxed text-vault-text2">{text}</span>
+            </button>
+          ))}
+        </div>
+        <label className="mt-3 flex items-center gap-2 text-[11.5px] text-vault-text2">
+          <input type="checkbox" className="accent-[#E34B64]" checked={pdfSecrets} onChange={(e) => setPdfSecrets(e.target.checked)} /> Include passwords and secret fields in readable form
+        </label>
+        <div className="mt-4 flex justify-end gap-2">
+          <button className="vault-btn" onClick={() => setPdfOpen(false)}>Cancel</button>
+          <button className="vault-btn vault-btn-primary" disabled={exporting} onClick={() => void exportPdf()}>{exporting ? 'Saving…' : 'Save PDF'}</button>
+        </div>
+      </Modal>
       <ConfirmModal
         open={confirmArchive}
         onClose={() => setConfirmArchive(false)}

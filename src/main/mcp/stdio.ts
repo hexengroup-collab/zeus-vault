@@ -49,6 +49,7 @@ export async function runMcpStdio(ctx: AppContext | null): Promise<void> {
   const closed = new Promise<void>((resolve) => {
     input.once('end', resolve)
     input.once('error', () => resolve())
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK only offers this callback
     server.server.onclose = resolve
   })
   await server.connect(transport)

@@ -19,11 +19,11 @@ import { detectPeople, captureDescriptor } from '@/lib/facefinder'
 
 declare global {
   interface Window {
-    __zeusDebug?: { detectPeople: typeof detectPeople; captureDescriptor: typeof captureDescriptor; zeus: typeof zeus }
+    zeusDebug?: { detectPeople: typeof detectPeople; captureDescriptor: typeof captureDescriptor; zeus: typeof zeus }
   }
 }
 if (typeof window !== 'undefined') {
-  window.__zeusDebug = { detectPeople, captureDescriptor, zeus }
+  window.zeusDebug = { detectPeople, captureDescriptor, zeus }
 }
 import { Categories } from '@/pages/Categories'
 import { Countries } from '@/pages/Countries'
@@ -47,7 +47,7 @@ function VaultRoutes() {
 
   useEffect(() => {
     let cancelled = false
-    const boot = async () => {
+    const start = async () => {
       try {
         const status = await call(zeus.setup.status())
         if (!status.initialized || status.openError) {
@@ -69,7 +69,7 @@ function VaultRoutes() {
         if (!cancelled) clear()
       }
     }
-    void boot()
+    void start()
     const offLocked = zeus.system.onVaultLocked(() => {
       useSession.getState().setLocked()
       navigate('/unlock', { replace: true })

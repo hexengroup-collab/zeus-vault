@@ -1,7 +1,7 @@
 ﻿import fs from 'node:fs'
 import path from 'node:path'
 import ExcelJS from 'exceljs'
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
+import sharp from 'sharp'
 import type { Db } from '../db/sqlite'
 import type {
   Actor,
@@ -12,8 +12,10 @@ import type { SettingsService } from './settings'
 import { AppError } from '../lib/errors'
 import { presetDir, ensureWritableDir } from '../lib/vision'
 import { FIELD_ALIASES } from '../nlp/engine'
-import type { ImportPreview, ImportResult, ProfileDetail, ProfileInput, ProfileListItem } from '../../shared/types'
+import type { DossierPdfMode, ImportPreview, ImportResult, ProfileDetail, ProfileInput, ProfileListItem } from '../../shared/types'
 import { fullAddress } from './profiles'
+import { htmlToPdf, pageCount, type HtmlToPdf } from '../lib/pdf'
+import { dossierHtml, listHtml, MAX_PRINT_PAGES, PRINT_LIMITS } from './dossierpdf'
 
 export type ExportFormat = 'csv' | 'json' | 'xlsx' | 'pdf'
 
@@ -216,6 +218,7 @@ export class TransferService {
     private settings: SettingsService,
     private fieldKey: Buffer,
     private exportsDir: string,
+    private toPdf: HtmlToPdf = htmlToPdf,
   ) {}
 
   // ---------- export ----------
@@ -281,8 +284,7 @@ export class TransferService {
       await wb.xlsx.writeFile(filePath)
     } else {
       filePath = wantFile('pdf')
-      const doc = await buildSummaryPdf(rows, opts.includeSensitive)
-      fs.writeFileSync(filePath, Buffer.from(doc))
+      fs.writeFileSync(filePath, await this.toPdf(listHtml(rows, opts.includeSensitive, actor.username), { footer: 'Zeus Vault profile list', landscape: true }))
     }
 
     this.audit.record(actor, {
@@ -293,7 +295,9 @@ export class TransferService {
     return { filePath, count: rows.length }
   }
 
-  async exportDossierPdf(profileId: string, includeSensitive: boolean, actor: Actor, targetPath?: string): Promise<{ filePath: string }> {
+  async exportDossierPdf(profileId: string, opts: { includeSensitive?: boolean; mode?: DossierPdfMode; targetPath?: string }, actor: Actor): Promise<{ filePath: string; pages: number }> {
+    const { targetPath, includeSensitive = false } = opts
+    const mode: DossierPdfMode = opts.mode === 'digital' ? 'digital' : 'print'
     const d = this.profiles.get(profileId, actor, { trackView: false })
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
     const s = this.settings.get()
@@ -301,16 +305,31 @@ export class TransferService {
     const filePath = targetPath && targetPath.toLowerCase().endsWith('.pdf')
       ? targetPath
       : path.join(dir, `dossier-${d.profileCode}-${stamp}.pdf`)
-    const bytes = await buildDossierPdf(d, includeSensitive)
-    fs.writeFileSync(filePath, Buffer.from(bytes))
+    const input = {
+      detail: mode === 'print' ? await withSmallPictures(d) : d,
+      history: this.profiles.fieldHistory(profileId),
+      texts: this.db.all<{ name: string; text: string }>(`SELECT a.name, t.text FROM document_text t JOIN attachments a ON a.id = t.attachment_id WHERE t.profile_id = ? AND t.status = 'done' ORDER BY a.created_at DESC`, [profileId]),
+      includeSensitive,
+      exportedBy: actor.username,
+      address: fullAddress(d),
+    }
+    const footer = { footer: `Zeus Vault dossier ${d.profileCode}` }
+    let pdf: Uint8Array
+    if (mode === 'digital') pdf = await this.toPdf(dossierHtml(input), footer)
+    else {
+      let step = 0
+      do pdf = await this.toPdf(dossierHtml({ ...input, limits: PRINT_LIMITS[step++] }), footer)
+      while (pageCount(pdf) > MAX_PRINT_PAGES && step < PRINT_LIMITS.length)
+    }
+    fs.writeFileSync(filePath, pdf)
     this.audit.record(actor, {
       eventType: 'PROFILE_EXPORTED',
       targetType: 'profile',
       targetId: d.id,
       targetLabel: d.basic.fullName,
-      detail: `Dossier PDF exported${includeSensitive ? ' (incl. credentials)' : ''}`,
+      detail: `Dossier PDF exported (${mode === 'digital' ? 'digital copy' : 'printable'})${includeSensitive ? ' (incl. credentials)' : ''}`,
     })
-    return { filePath }
+    return { filePath, pages: pageCount(pdf) }
   }
 
   // ---------- import ----------
@@ -408,6 +427,27 @@ export class TransferService {
   }
 }
 
+/** Printed pictures are a few centimetres wide; camera originals would only make the file heavy. */
+async function withSmallPictures(d: ProfileDetail): Promise<ProfileDetail> {
+  const shrink = async <T extends { dataUrl: string }>(list: T[]): Promise<T[]> => {
+    const out: T[] = []
+    for (const item of list) {
+      let dataUrl = item.dataUrl
+      if (dataUrl.length > 200_000 && /^data:image\/(png|jpeg|webp);base64,/.test(dataUrl)) {
+        try {
+          const small = await sharp(Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64')).rotate().resize({ width: 900, height: 900, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality: 82 }).toBuffer()
+          dataUrl = `data:image/jpeg;base64,${small.toString('base64')}`
+        } catch {
+          /* keep the original */
+        }
+      }
+      out.push({ ...item, dataUrl })
+    }
+    return out
+  }
+  return { ...d, images: await shrink(d.images), attachments: await shrink(d.attachments) }
+}
+
 function rowToObject(columns: string[], values: string[]): Record<string, unknown> {
   const obj: Record<string, unknown> = {}
   columns.forEach((c, i) => {
@@ -500,124 +540,4 @@ function normalizeDob(v: string): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t
   const d = new Date(t)
   return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10)
-}
-
-async function buildSummaryPdf(rows: FlatRow[], includeSensitive: boolean): Promise<Uint8Array> {
-  const doc = await PDFDocument.create()
-  const font = await doc.embedFont(StandardFonts.Helvetica)
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold)
-  let page = doc.addPage([841.89, 595.28]) // A4 landscape
-  const margin = 36
-  let y = 595.28 - margin
-  page.drawText('ZEUS VAULT - PROFILE EXPORT', { x: margin, y, size: 16, font: bold, color: rgb(0.9, 0.29, 0.39) })
-  y -= 18
-  page.drawText(`${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC · ${rows.length} record(s)${includeSensitive ? ' · INCLUDES CREDENTIALS' : ''} · DEMONSTRATION DATA IS FICTIONAL`, {
-    x: margin, y, size: 8, font, color: rgb(0.52, 0.54, 0.57),
-  })
-  y -= 22
-  const cols = ['Full Name', 'Username', 'Country', 'City', 'Email', 'Phone']
-  page.drawText(cols.join('  |  '), { x: margin, y, size: 8.5, font: bold, color: rgb(0.95, 0.95, 0.94) })
-  y -= 14
-  for (const row of rows) {
-    if (y < margin + 20) {
-      page = doc.addPage([841.89, 595.28])
-      y = 595.28 - margin
-    }
-    const line = [row.fullName, row.username, row.countryIso2, row.city, row.primaryEmail, row.primaryPhone]
-      .map((v) => String(v ?? '').slice(0, 40))
-      .join('  |  ')
-    page.drawText(line, { x: margin, y, size: 8, font, color: rgb(0.85, 0.85, 0.84) })
-    y -= 12
-  }
-  return doc.save()
-}
-
-async function buildDossierPdf(d: ProfileDetail, includeSensitive: boolean): Promise<Uint8Array> {
-  const doc = await PDFDocument.create()
-  const font = await doc.embedFont(StandardFonts.Helvetica)
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold)
-  const mono = await doc.embedFont(StandardFonts.Courier)
-  const pageWidth = 595.28
-  const pageHeight = 841.89
-  const margin = 48
-  let page = doc.addPage([pageWidth, pageHeight])
-  let y = pageHeight - margin
-
-  const section = (title: string) => {
-    if (y < margin + 80) {
-      page = doc.addPage([pageWidth, pageHeight])
-      y = pageHeight - margin
-    }
-    y -= 10
-    page.drawLine({ start: { x: margin, y: y + 4 }, end: { x: pageWidth - margin, y: y + 4 }, thickness: 0.7, color: rgb(0.55, 0.16, 0.23) })
-    page.drawText(title.toUpperCase(), { x: margin, y: y - 11, size: 9.5, font: bold, color: rgb(0.55, 0.16, 0.23) })
-    y -= 24
-  }
-  const field = (label: string, value: string) => {
-    if (y < margin + 30) {
-      page = doc.addPage([pageWidth, pageHeight])
-      y = pageHeight - margin
-    }
-    page.drawText(label.toUpperCase(), { x: margin, y, size: 6.3, font: bold, color: rgb(0.33, 0.36, 0.38) })
-    page.drawText(String(value || ' - ').slice(0, 95), { x: margin, y: y - 11, size: 9, font, color: rgb(0.1, 0.11, 0.13) })
-    y -= 26
-  }
-
-  // Header band
-  page.drawRectangle({ x: 0, y: pageHeight - 92, width: pageWidth, height: 92, color: rgb(0.06, 0.07, 0.08) })
-  page.drawText('ZEUS VAULT', { x: margin, y: pageHeight - 44, size: 17, font: bold, color: rgb(0.89, 0.29, 0.39) })
-  page.drawText('PROFILE DOSSIER', { x: margin, y: pageHeight - 60, size: 8, font, color: rgb(0.52, 0.54, 0.57) })
-  page.drawText(d.isDemo ? 'FICTIONAL DEMONSTRATION RECORD' : 'CONFIDENTIAL', { x: pageWidth - margin - 200, y: pageHeight - 44, size: 9, font: bold, color: rgb(0.84, 0.61, 0.27) })
-  y = pageHeight - 120
-
-  page.drawText(d.basic.fullName, { x: margin, y, size: 22, font: bold, color: rgb(0.95, 0.95, 0.94) })
-  page.drawText(`${d.profileCode}   ·   ${d.basic.country}   ·   ${d.status.toUpperCase()}`, { x: margin, y: y - 16, size: 9, font: mono, color: rgb(0.6, 0.62, 0.65) })
-  y -= 40
-
-  section('Personal Information')
-  field('Full Name', d.basic.fullName)
-  field('Username', d.basic.username)
-  field('Date of Birth', d.basic.dob)
-  field('Gender', d.basic.gender)
-  field('Nationality', d.basic.nationality)
-  field('Country / City', [d.basic.country, d.basic.city, d.basic.state].filter(Boolean).join(', '))
-
-  section('Contact Information')
-  field('Primary Phone', d.contact.primaryPhone)
-  field('Secondary Phone', d.contact.secondaryPhone)
-  field('Primary Email', d.contact.primaryEmail)
-  field('Secondary Email', d.contact.secondaryEmail)
-  field('Website', d.contact.website)
-
-  section('Address')
-  field('Street', d.address.street)
-  field('City / State', [d.address.city, d.address.state].filter(Boolean).join(', '))
-  field('Postal Code', d.address.postalCode)
-  field('Full Address', fullAddress(d))
-
-  section('Account Information')
-  field('Login Username', d.account.loginUsername)
-  field('Login Email', d.account.loginEmail)
-  if (includeSensitive && d.account.password) field('Account Password', d.account.password)
-  field('Account Provider', d.account.accountProvider)
-  field('Account Status', d.account.status)
-
-  section('Professional')
-  field('Occupation', d.professional.occupation)
-  field('Job Title', d.professional.jobTitle)
-  field('Company', d.professional.company)
-  field('Industry', d.professional.industry)
-
-  section('Audit')
-  field('Created By', `${d.audit.createdBy} @ ${d.audit.createdAt}`)
-  field('Last Updated By', `${d.audit.updatedBy ?? ' - '} @ ${d.audit.updatedAt}`)
-  field('Export Generated', `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`)
-
-  const pages = doc.getPages()
-  pages.forEach((p, i) => {
-    p.drawText(`ZEUS VAULT · DOSSIER ${d.profileCode} · PAGE ${i + 1}/${pages.length}`, {
-      x: margin, y: 22, size: 6.5, font: mono, color: rgb(0.35, 0.37, 0.4),
-    })
-  })
-  return doc.save()
 }

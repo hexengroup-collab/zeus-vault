@@ -18,7 +18,7 @@ const KEYS: IdFieldKey[] = ['fullName', 'dob', 'gender', 'nationality', 'documen
 
 const compact = (s: string) => s.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '')
 /** Word order differs between documents ("DOE JANE" / "Jane Doe"), so it is ignored. */
-const nameKey = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(' ')
+const nameKey = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).toSorted().join(' ')
 
 function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i)
@@ -111,7 +111,7 @@ export class IdScanService {
       out.push({ profileId: p.id, name: p.full_name, code: p.profile_code, avatar: null, score, reasons })
     }
     return out
-      .sort((a, b) => b.score - a.score)
+      .toSorted((a, b) => b.score - a.score)
       .slice(0, 5)
       .map((m) => ({ ...m, avatar: this.profiles.getAvatar(m.profileId) }))
   }

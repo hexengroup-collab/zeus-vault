@@ -301,7 +301,7 @@ export class PhotosService {
     }
     const ranked = [...best.values()]
       .filter((m) => m.score >= 70)
-      .sort((a, b) => b.score - a.score)
+      .toSorted((a, b) => b.score - a.score)
       .slice(0, 3)
     // If the top two are too close together the identity is ambiguous:
     // downgrade the winner to an uncertain closest, never a named identity.

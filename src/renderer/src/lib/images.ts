@@ -3,7 +3,7 @@ export function fileToDataUrl(file: File, maxDim: number, quality = 0.85): Promi
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file)
     const img = new Image()
-    img.onload = () => {
+    img.addEventListener('load', () => {
       URL.revokeObjectURL(url)
       const scale = Math.min(1, maxDim / Math.max(img.width, img.height))
       const w = Math.max(1, Math.round(img.width * scale))
@@ -18,11 +18,11 @@ export function fileToDataUrl(file: File, maxDim: number, quality = 0.85): Promi
       ctx.drawImage(img, 0, 0, w, h)
       const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
       resolve(canvas.toDataURL(mime, quality))
-    }
-    img.onerror = () => {
+    })
+    img.addEventListener('error', () => {
       URL.revokeObjectURL(url)
       reject(new Error('Could not read the image file.'))
-    }
+    })
     img.src = url
   })
 }
@@ -44,8 +44,8 @@ export async function decodeQr(imageSrc: string): Promise<string | null> {
   const { default: jsQR } = await import('jsqr')
   const img = new Image()
   await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve()
-    img.onerror = () => reject(new Error('Image failed to load'))
+    img.addEventListener('load', () => resolve())
+    img.addEventListener('error', () => reject(new Error('Image failed to load')))
     img.src = imageSrc
   })
   // Fast pass first, then finer detail for small codes on large scans.
@@ -71,8 +71,8 @@ export async function decodeQr(imageSrc: string): Promise<string | null> {
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new Error('Could not read the file.'))
+    reader.addEventListener('load', () => resolve(String(reader.result)))
+    reader.addEventListener('error', () => reject(new Error('Could not read the file.')))
     reader.readAsDataURL(file)
   })
 }

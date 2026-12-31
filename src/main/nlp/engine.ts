@@ -66,7 +66,7 @@ for (const def of FIELD_ALIASES) {
 
 export function applyUserAliases(text: string, aliases: ReadonlyMap<string, string>): string {
   let out = text.toLowerCase()
-  const keys = [...aliases.keys()].sort((a, b) => b.length - a.length)
+  const keys = [...aliases.keys()].toSorted((a, b) => b.length - a.length)
   for (const k of keys) {
     const canonical = aliases.get(k)
     if (canonical) out = out.split(k).join(canonical.toLowerCase())

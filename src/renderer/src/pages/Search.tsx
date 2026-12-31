@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import gsap from 'gsap'
+import { gsap } from 'gsap'
 import { Bookmark, CornerDownLeft, Image as ImageIcon, QrCode, Scan, Trash2, Wand2 } from 'lucide-react'
 import { call, zeus } from '@/lib/api'
 import { takeHandoff } from '@/lib/handoff'

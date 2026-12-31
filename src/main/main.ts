@@ -8,6 +8,8 @@ import { broadcastLocked } from './ipc'
 const MCP_SERVE = process.argv.includes('--mcp-serve')
 if (MCP_SERVE) {
   app.disableHardwareAcceleration()
+  // Printing a PDF opens and closes a hidden window; that must not end the process.
+  app.on('window-all-closed', () => undefined)
   // The key that opens the vault is only available once Electron is ready.
   void Promise.all([import('./mcp/stdio'), app.whenReady()])
     .then(async ([{ runMcpStdio }]) => {

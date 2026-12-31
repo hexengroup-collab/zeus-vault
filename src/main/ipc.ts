@@ -410,8 +410,8 @@ export function registerIpc(ctx: AppContext): void {
       actorOf(),
     )
   })
-  handle('export:dossier', 'standard', (payload: { id: string; includeSensitive: boolean; targetPath?: string }) =>
-    ctx.transfer!.exportDossierPdf(payload.id, !!payload.includeSensitive, actorOf(), payload.targetPath || undefined),
+  handle('export:dossier', 'standard', (payload: { id: string; mode?: 'print' | 'digital'; includeSensitive: boolean; targetPath?: string }) =>
+    ctx.transfer!.exportDossierPdf(payload.id, { mode: payload.mode, includeSensitive: !!payload.includeSensitive, targetPath: payload.targetPath || undefined }, actorOf()),
   )
   handle('export:showItem', 'unlock', (filePath: string) => {
     shell.showItemInFolder(String(filePath))

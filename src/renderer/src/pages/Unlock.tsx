@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, LogOut } from 'lucide-react'
 import { VaultMark } from '@/components/VaultMark'
-import gsap from 'gsap'
+import { gsap } from 'gsap'
 import { useNavigate } from 'react-router-dom'
 import { call, zeus } from '@/lib/api'
 import { useSession } from '@/stores/session'

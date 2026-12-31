@@ -29,7 +29,6 @@ export default defineConfig({
     external: [
       'electron',
       'exceljs',
-      'pdf-lib',
       ...builtinModules,
       ...builtinModules.map((m) => `node:${m}`),
     ],
