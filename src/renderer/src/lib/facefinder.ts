@@ -54,7 +54,7 @@ export function faceGeometry(lm: { x: number; y: number; z?: number }[]): number
 }
 
 interface Landmarker {
-  detect: (img: HTMLImageElement) => { faceLandmarks: { x: number; y: number }[][] }
+  detect: (img: HTMLImageElement | HTMLCanvasElement) => { faceLandmarks: { x: number; y: number }[][] }
   close: () => void
 }
 
@@ -64,7 +64,8 @@ let mpPromise: Promise<Landmarker> | null = null
 async function getApi(): Promise<void> {
   if (!faPromise) {
     faPromise = (async () => {
-      await tf.setBackend('cpu')
+      // The GPU is many times faster; fall back where WebGL is unavailable.
+      if (!(await tf.setBackend('webgl').catch(() => false))) await tf.setBackend('cpu')
       await tf.ready()
       const uri = new URL('models2', document.baseURI).href
       await nets.faceRecognitionNet.loadFromUri(uri)
@@ -193,12 +194,31 @@ function cropToDataUrl(img: HTMLImageElement, box: { x: number; y: number; w: nu
   return canvas.toDataURL('image/jpeg', 0.85)
 }
 
+/** The detector misses faces that are small in the frame, such as an ID portrait: look again at each half, enlarged. */
+function detectCloser(landmarker: Landmarker, img: HTMLImageElement): { x: number; y: number }[][] {
+  const found: { x: number; y: number }[][] = []
+  const wide = img.naturalWidth >= img.naturalHeight
+  for (const start of [0, 0.45]) {
+    const part = 0.55
+    const [x, y, w, h] = wide ? [start, 0, part, 1] : [0, start, 1, part]
+    const canvas = drawRegion(img, { x, y, w, h })
+    if (!canvas) continue
+    for (const lm of landmarker.detect(canvas).faceLandmarks ?? []) {
+      const face = lm.map((p) => ({ ...p, x: x + p.x * w, y: y + p.y * h }))
+      // The halves overlap, so a face in the middle is seen twice.
+      const seen = found.some((f) => Math.hypot(f[1].x - face[1].x, f[1].y - face[1].y) < 0.03)
+      if (!seen) found.push(face)
+    }
+  }
+  return found
+}
+
 export async function detectPeople(imageSrc: string): Promise<DetectedFace[]> {
   await getApi()
   const img = await loadImage(imageSrc)
   const landmarker = await getLandmarker()
-  const result = landmarker.detect(img) as { faceLandmarks: { x: number; y: number }[][] }
-  const lmList = result.faceLandmarks ?? []
+  const whole = landmarker.detect(img).faceLandmarks ?? []
+  const lmList = whole.length ? whole : detectCloser(landmarker, img)
   const out: DetectedFace[] = []
   for (const lm of lmList) {
     let minX = Infinity
@@ -255,6 +275,37 @@ export async function captureFace(imageSrc: string): Promise<{ desc: number[] | 
   if (!faces.length) return null
   const main = faces.reduce((a, b) => (b.box.w * b.box.h > a.box.w * a.box.h ? b : a))
   return { desc: main.desc, geom: main.geom }
+}
+
+/** Draws part of an image (in 0-1 units), optionally turned, enlarged enough for small faces. */
+function drawRegion(img: HTMLImageElement, part: { x: number; y: number; w: number; h: number }, angle = 0): HTMLCanvasElement | null {
+  const turned = angle % 180 !== 0
+  const sw = img.naturalWidth * part.w
+  const sh = img.naturalHeight * part.h
+  const scale = Math.min(3, 1400 / Math.max(sw, sh))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round((turned ? sh : sw) * scale)
+  canvas.height = Math.round((turned ? sw : sh) * scale)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.translate(canvas.width / 2, canvas.height / 2)
+  ctx.rotate((angle * Math.PI) / 180)
+  ctx.drawImage(img, img.naturalWidth * part.x, img.naturalHeight * part.y, sw, sh, (-sw * scale) / 2, (-sh * scale) / 2, sw * scale, sh * scale)
+  return canvas
+}
+
+/** The portrait on an ID. `angle` turns the photo upright first: a sideways face describes the person badly. */
+export async function captureIdFace(imageSrc: string, angle = 0): Promise<{ desc: number[]; avatar: string } | null> {
+  const src = angle ? drawRegion(await loadImage(imageSrc), { x: 0, y: 0, w: 1, h: 1 }, angle)?.toDataURL('image/jpeg', 0.92) : imageSrc
+  if (!src) return null
+  const faces = (await detectPeople(src)).filter((f) => f.desc)
+  if (!faces.length) return null
+  const main = faces.reduce((a, b) => (b.box.w * b.box.h > a.box.w * a.box.h ? b : a))
+  const view = await loadImage(src)
+  const side = Math.min(Math.max(main.box.w, main.box.h) * 1.3, view.naturalWidth, view.naturalHeight)
+  const at = (start: number, size: number, max: number) => Math.min(Math.max(0, start + size / 2 - side / 2), max - side)
+  const avatar = cropToDataUrl(view, { x: at(main.box.x, main.box.w, view.naturalWidth), y: at(main.box.y, main.box.h, view.naturalHeight), w: side, h: side }, 256)
+  return { desc: main.desc!, avatar }
 }
 
 export async function captureDescriptor(imageSrc: string): Promise<number[] | null> {

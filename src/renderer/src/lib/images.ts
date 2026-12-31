@@ -76,3 +76,9 @@ export function readFileAsDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file)
   })
 }
+
+export function dataUrlToFile(name: string, dataUrl: string): File {
+  const [head, body] = dataUrl.split(',')
+  const bytes = Uint8Array.from(atob(body), (ch) => ch.charCodeAt(0))
+  return new File([bytes], name, { type: /^data:([^;]+)/.exec(head)?.[1] ?? 'image/jpeg' })
+}

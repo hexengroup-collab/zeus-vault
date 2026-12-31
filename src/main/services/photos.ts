@@ -5,7 +5,7 @@
 // batch tokenization never stresses the PC.
 import crypto from 'node:crypto'
 import type { Db } from '../db/sqlite'
-import { tokenizeImage, scoreToken, scoreFaceToken, descriptorDistance, cosineSim, DESCRIPTOR_TOLERANCE, DESCRIPTOR_MARGIN, IMAGE_MATCH_MIN, PROFILE_DISTANCE_LIMIT, GEOMETRY_CORROBORATION, PARTIAL_DISTANCE_LIMIT, PARTIAL_MARGIN, type PhotoToken, type PhotoMatch } from '../lib/vision'
+import { tokenizeImage, scoreToken, scoreFaceToken, descriptorDistance, faceScore, DESCRIPTOR_MARGIN, IMAGE_MATCH_MIN, type PhotoToken, type PhotoMatch } from '../lib/vision'
 import { AppError } from '../lib/errors'
 import type { Actor } from './audit'
 
@@ -239,7 +239,7 @@ export class PhotosService {
       const s = scoreToken(query, t)
       if (s.score < (filters.minScore ?? IMAGE_MATCH_MIN)) continue
       const { label, image } = this.matchImage(r)
-      matches.push({ tokenId: r.id, profileId: r.profile_id, kind: r.kind, score: s.score, phashSim: s.phashSim, histSim: s.histSim, faceSim: s.faceSim, faceDetected: t.faceDetected, label, image })
+      matches.push({ tokenId: r.id, profileId: r.profile_id, kind: r.kind, score: s.score, phashSim: s.phashSim, histSim: s.histSim, faceSim: s.faceSim, faceDetected: t.faceDetected, label, image, imageId: r.image_id })
     }
     matches.sort((a, b) => b.score - a.score)
     // Faces need a stricter bar: vague similarity is not identification.
@@ -247,7 +247,7 @@ export class PhotosService {
     return { query: query.phash, faceDetected: query.faceDetected, matches: matches.filter((m) => m.score >= cutoff).slice(0, 12) }
   }
 
-  async matchFace(cropDataUrl: string, geom: number[] | null = null, desc: number[] | null = null, quality = 1): Promise<{ profileId: string; score: number; phashSim: number; faceSim: number | null; name: string; code: string; avatar: string | null }[]> {
+  async matchFace(cropDataUrl: string, geom: number[] | null = null, desc: number[] | null = null): Promise<{ profileId: string; score: number; distance: number | null; phashSim: number; faceSim: number | null; name: string; code: string; avatar: string | null }[]> {
     if (!cropDataUrl && !desc?.length) throw new AppError('VALIDATION', 'Provide a face crop.')
     const q: Awaited<ReturnType<typeof tokenizeImage>> = cropDataUrl
       ? await tokenizeImage(cropDataUrl)
@@ -265,15 +265,6 @@ export class PhotosService {
         const list = refDescs.get(r.profile_id)
         if (list) list.push({ vec, row: r })
         else refDescs.set(r.profile_id, [{ vec, row: r }])
-      } catch { /* skip */ }
-    }
-    const geomCentroids = new Map<string, number[]>()
-    for (const r of rows) {
-      if (!r.face_geom) continue
-      try {
-        const v = JSON.parse(r.face_geom) as number[]
-        const list = geomCentroids.get(r.profile_id)
-        if (!list) geomCentroids.set(r.profile_id, v)
       } catch { /* skip */ }
     }
     const best = new Map<string, { profileId: string; score: number; distance: number | null; phashSim: number; faceSim: number | null }>()
@@ -299,16 +290,9 @@ export class PhotosService {
         const distances = refs.map((ref) => descriptorDistance(desc!, ref.vec)).filter((d): d is number => d !== null)
         if (!distances.length) continue
         const d = Math.min(...distances)
-        const goodFace = quality > 0.7
-        const limit = goodFace ? DESCRIPTOR_TOLERANCE : PARTIAL_DISTANCE_LIMIT
-        let accepted = d <= limit
-        if (!accepted && d <= PROFILE_DISTANCE_LIMIT && geom?.length) {
-          const g = cosineSim(geom, geomCentroids.get(pid) ?? null)
-          accepted = g !== null && g >= GEOMETRY_CORROBORATION
-        }
-        if (!accepted) continue
+        if (faceScore(d) === 0) continue
         distance = d
-        s = { score: Math.round((1 - d) * 1000) / 10, phashSim: s.phashSim, faceSim: Math.round((1 - d) * 50) }
+        s = { score: faceScore(d), phashSim: s.phashSim, faceSim: Math.round(faceScore(d)) }
       }
       const prev = best.get(pid)
       if (!prev || s.score > prev.score) {
@@ -316,17 +300,16 @@ export class PhotosService {
       }
     }
     const ranked = [...best.values()]
-      .filter((m) => m.score >= 70 || (m.distance !== null && m.distance <= PROFILE_DISTANCE_LIMIT))
+      .filter((m) => m.score >= 70)
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
     // If the top two are too close together the identity is ambiguous:
     // downgrade the winner to an uncertain closest, never a named identity.
     if (ranked.length >= 2 && desc?.length) {
-      const d0 = 1 - ranked[0].score / 100
-      const d1 = 1 - ranked[1].score / 100
-      const need = quality > 0.7 ? DESCRIPTOR_MARGIN : PARTIAL_MARGIN
-      if (d1 - d0 < need) {
-        ranked[0] = { ...ranked[0], score: Math.min(ranked[0].score, 59) }
+      const [a, b] = ranked
+      const close = a.distance !== null && b.distance !== null ? b.distance - a.distance < DESCRIPTOR_MARGIN : a.score - b.score < DESCRIPTOR_MARGIN * 100
+      if (close) {
+        ranked[0] = { ...a, score: Math.min(a.score, 69) }
       }
     }
     return ranked.map((m) => {

@@ -1,10 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import fs from 'node:fs'
 import path from 'node:path'
 import type { AppContext } from './services/context'
 import { AppError } from './lib/errors'
-import { verifyPassword } from './lib/crypto'
+import { passwordStrength, verifyPassword } from './lib/crypto'
+import { APP_VERSION } from '../shared/constants'
 import type {
   ApiResult,
+  IdApplyInput,
   AppInfo,
   AppSettings,
   ProfileFilters,
@@ -64,7 +67,7 @@ export function registerIpc(ctx: AppContext): void {
     const encryptedFields = Number(v.db.value<number>(`SELECT COUNT(*) FROM profile_accounts WHERE password_enc <> ''`) ?? 0)
     return {
       name: settings.appName,
-      version: '1.0.0',
+      version: APP_VERSION,
       platform: process.platform,
       dataDir: ctx.paths.dataDir,
       dbPath: ctx.paths.dbPath,
@@ -80,12 +83,22 @@ export function registerIpc(ctx: AppContext): void {
   }
 
   // ---------------- setup ----------------
-  handle('setup:status', 'none', () => ({
-    initialized: ctx.isInitialized(),
-    hasUsers: ctx.isInitialized() ? ctx.open() ? ctx.auth!.hasUsers() : false : false,
-    encryptionAvailable: ctx.encryptionAvailable(),
-    osKeychain: ctx.encryptionAvailable(),
-  }))
+  handle('setup:status', 'none', () => {
+    let openError: string | null = null
+    let hasUsers = false
+    try {
+      hasUsers = ctx.isInitialized() && ctx.open() && ctx.auth!.hasUsers()
+    } catch (e) {
+      openError = e instanceof Error ? e.message : String(e)
+    }
+    return {
+      initialized: ctx.isInitialized(),
+      hasUsers,
+      encryptionAvailable: ctx.encryptionAvailable(),
+      osKeychain: ctx.encryptionAvailable(),
+      openError,
+    }
+  })
 
   handle('setup:initialize', 'none', (input: SetupInput) => {
     ctx.initialize(input)
@@ -254,9 +267,9 @@ export function registerIpc(ctx: AppContext): void {
   handle('photos:recheck', 'unlock', (profileId: string) => ctx.photos!.recheck(String(profileId ?? '')))
   handle('photos:profile', 'unlock', (profileId: string) => ctx.photos!.profileTokens(String(profileId ?? '')))
   handle('photos:saveFace', 'standard', (payload: { profileId: string; cropDataUrl: string; geom?: number[]; desc?: number[] }) => ctx.photos!.saveFace(String(payload.profileId ?? ''), String(payload.cropDataUrl ?? ''), Array.isArray(payload.geom) ? payload.geom : null, Array.isArray(payload.desc) ? payload.desc : null))
-  handle('photos:matchFace', 'unlock', (payload: { cropDataUrl?: string; geom?: number[]; desc?: number[]; quality?: number } | string) => {
+  handle('photos:matchFace', 'unlock', (payload: { cropDataUrl?: string; geom?: number[]; desc?: number[] } | string) => {
     if (typeof payload === 'string') return ctx.photos!.matchFace(payload)
-    return ctx.photos!.matchFace(String(payload.cropDataUrl ?? ''), Array.isArray(payload.geom) ? payload.geom : null, Array.isArray(payload.desc) ? payload.desc : null, typeof payload.quality === 'number' ? payload.quality : 1)
+    return ctx.photos!.matchFace(String(payload.cropDataUrl ?? ''), Array.isArray(payload.geom) ? payload.geom : null, Array.isArray(payload.desc) ? payload.desc : null)
   })
   handle('photos:saveGeom', 'standard', (payload: { profileId: string; geom: number[]; kind?: 'avatar' | 'gallery' | 'attachment'; imageId?: string }) => {
     ctx.photos!.saveGeom(String(payload.profileId ?? ''), payload.geom, payload.kind ?? 'avatar', payload.imageId ? String(payload.imageId) : null)
@@ -270,6 +283,10 @@ export function registerIpc(ctx: AppContext): void {
     ctx.photos!.inheritFaceData(String(payload.profileId ?? ''), String(payload.sourceProfileId ?? ''))
     return null
   })
+  handle('docs:text', 'unlock', (attachmentId: string) => ctx.docs!.text(String(attachmentId ?? '')))
+  handle('id:scan', 'unlock', (payload: { images: string[] }) => ctx.idscan!.scan(payload))
+  handle('id:match', 'unlock', (payload: { fields: IdApplyInput['fields']; desc?: number[] }) => ctx.idscan!.match(payload))
+  handle('id:apply', 'standard', (payload: IdApplyInput) => ctx.idscan!.apply(payload, actorOf()))
   handle('docs:status', 'unlock', () => ctx.docs!.status({ ...actorOf(), userId: userIdOf() } as never))
   handle('docs:ocrAll', 'standard', () => ctx.docs!.enqueueAll())
   handle('docs:search', 'unlock', (text: string) => ctx.docs!.search(String(text ?? '')))
@@ -433,15 +450,63 @@ export function registerIpc(ctx: AppContext): void {
   )
   handle('backup:list', 'unlock', () => ctx.backup!.list())
   handle('backup:delete', 'admin', (id: string) => ctx.backup!.delete(id, actorOf()))
+  // Give the renderer time to receive the response, then relaunch into the database on disk.
+  const relaunchSoon = (ms: number) => setTimeout(() => {
+    app.relaunch()
+    app.exit(0)
+  }, ms)
+  const swapVault = (swap: () => void) => {
+    try {
+      swap()
+    } catch (e) {
+      // The live database was already closed: reopen the rolled-back files cleanly.
+      if (e instanceof AppError && e.code === 'RESTORE_ROLLED_BACK') relaunchSoon(5000)
+      throw e
+    }
+    relaunchSoon(400)
+    return { ok: true, relaunch: true }
+  }
   handle('backup:restore', 'admin', async (id: string) => {
     requireAdmin()
-    ctx.backup!.restore(id, (payload) => ctx.vault!.decryptSnapshot(payload), actorOf())
-    // Give the renderer time to receive the response, then relaunch into the restored database.
-    setTimeout(() => {
-      app.relaunch()
-      app.exit(0)
-    }, 400)
-    return { ok: true, relaunch: true }
+    return swapVault(() => ctx.backup!.restore(id, (payload) => ctx.vault!.decryptSnapshot(payload), ctx.vault!.fingerprints.field, actorOf()))
+  })
+  handle('backup:exportPortable', 'admin', async (passphrase: string) => {
+    const phrase = String(passphrase ?? '')
+    if (phrase.length < 12 || passwordStrength(phrase).score < 2) {
+      throw new AppError('VALIDATION', 'Use a stronger passphrase: at least 12 characters, not a common pattern.')
+    }
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Save recovery backup',
+      defaultPath: path.join(app.getPath('documents'), `zeus-vault-recovery-${new Date().toISOString().slice(0, 10)}.zvport`),
+      filters: [{ name: 'Zeus Vault recovery backup', extensions: ['zvport'] }],
+      properties: ['createDirectory'],
+    })
+    if (result.canceled || !result.filePath) return null
+    // The dialog can stay open for a long time: check again before exporting the key.
+    authorize(ctx, 'admin')
+    return ctx.backup!.exportPortable(result.filePath, () => ctx.vault!.createPortableSnapshot(phrase), actorOf())
+  })
+  const authorizePortableRestore = () => {
+    try {
+      ctx.open()
+    } catch {
+      return // The vault on this computer cannot be opened: recovery is the only way in.
+    }
+    if (ctx.vault && ctx.auth!.hasUsers()) authorize(ctx, 'admin')
+  }
+  handle('backup:restorePortable', 'none', async (passphrase: string) => {
+    authorizePortableRestore()
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const result = await dialog.showOpenDialog(win, {
+      title: 'Select recovery backup',
+      properties: ['openFile'],
+      filters: [{ name: 'Zeus Vault recovery backup', extensions: ['zvport'] }, { name: 'All files', extensions: ['*'] }],
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    authorizePortableRestore()
+    const sealed = fs.readFileSync(result.filePaths[0])
+    return swapVault(() => ctx.restorePortable(sealed, String(passphrase ?? '')))
   })
 
   handle('security:integrity', 'unlock', () => ctx.security!.integrityCheck())

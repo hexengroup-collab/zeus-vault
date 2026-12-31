@@ -1,5 +1,5 @@
 import { ChangeEvent, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import gsap from 'gsap'
 import {
   Archive,
@@ -28,7 +28,7 @@ import { FlagIcon } from '@/components/FlagIcon'
 import { Section } from '@/components/Section'
 import { FieldRow } from '@/components/FieldRow'
 import { ConfirmModal } from '@/components/ConfirmModal'
-import { Modal } from '@/components/Modal'
+import { MediaViewer, type MediaItem } from '@/components/MediaViewer'
 import { toastError, toastInfo, toastOk } from '@/stores/toast'
 import { formatTimestamp, relativeTime } from '@shared/time'
 import { bytes, defaultAvatar, ageFromDob } from '@/lib/format'
@@ -44,7 +44,9 @@ export function Dossier() {
   const [favorite, setFavorite] = useState<boolean | null>(null)
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [lightbox, setLightbox] = useState<string | null>(null)
+  // The open image or document lives in the address, so links can point at it and Back works.
+  const [params, setParams] = useSearchParams()
+  const openMedia = (mediaId: string | null, replace = false) => setParams(mediaId ? { media: mediaId } : {}, { replace })
   const [tab, setTab] = useState<'history' | 'audit'>('history')
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [hoveredZoom, setHoveredZoom] = useState(false)
@@ -218,6 +220,11 @@ export function Dossier() {
     reader.readAsDataURL(file)
   }
 
+  const media: MediaItem[] = [
+    ...d.images.map((i) => ({ id: i.id, kind: 'image' as const, name: i.name, mime: i.mime, dataUrl: i.dataUrl })),
+    ...d.attachments.map((a) => ({ id: a.id, kind: 'attachment' as const, name: a.name, mime: a.mime, dataUrl: a.dataUrl })),
+  ]
+
   return (
     <div className="vault-scroll min-h-full">
       {/* Header band */}
@@ -241,7 +248,11 @@ export function Dossier() {
             <h1 className="mt-1 truncate font-condensed text-5xl font-bold leading-none tracking-tight text-vault-text">{d.basic.fullName}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <span className="font-mono text-[11px] tracking-[0.1em] text-vault-red">{d.profileCode}</span>
-              <span className="flex items-center gap-1.5 text-[11px] text-vault-text2"><FlagIcon iso2={d.basic.countryIso2} />{d.basic.country || 'Unknown'}{d.basic.city ? ` · ${d.basic.city}` : ''}</span>
+              <span className="flex items-center gap-1.5 text-[11px] text-vault-text2">
+                <FlagIcon iso2={d.basic.countryIso2} />
+                {d.basic.country ? <button className="hover:text-vault-text hover:underline" title={`Find everyone in ${d.basic.country}`} onClick={() => navigate(`/search?q=${encodeURIComponent(d.basic.country)}`)}>{d.basic.country}</button> : 'Unknown'}
+                {d.basic.city && <> · <button className="hover:text-vault-text hover:underline" title={`Find everyone in ${d.basic.city}`} onClick={() => navigate(`/search?q=${encodeURIComponent(d.basic.city)}`)}>{d.basic.city}</button></>}
+              </span>
               <span className="chip">{d.basic.categoryName}</span>
               <span className={`chip ${d.status === 'active' ? '!border-vault-green/40 !text-vault-green' : '!border-vault-amber/40 !text-vault-amber'}`}>{d.status}</span>
               {age !== null && <span className="chip">AGE {age}</span>}
@@ -468,7 +479,7 @@ export function Dossier() {
             {d.images.length > 0 && (
               <div className="mb-3 grid grid-cols-4 gap-2">
                 {d.images.map((img) => (
-                  <button key={img.id} className="group relative overflow-hidden border border-white/[0.08]" onClick={() => setLightbox(img.dataUrl)} title={img.name}>
+                  <button key={img.id} className="group relative overflow-hidden border border-white/[0.08]" onClick={() => openMedia(img.id)} title={img.name}>
                     <img src={img.dataUrl} alt={img.name} className="h-20 w-full object-cover transition-transform duration-300 group-hover:scale-110" />
                     {!isReadOnly && (
                       <span
@@ -498,11 +509,17 @@ export function Dossier() {
             <div className="space-y-1">
               {d.attachments.map((a) => (
                 <div key={a.id} className="flex items-center gap-2 border border-white/[0.05] bg-white/[0.02] px-2 py-1.5">
-                  <FileText size={13} className="shrink-0 text-vault-text2" strokeWidth={1.5} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[10.5px] text-vault-text">{a.name}</div>
-                    <div className="font-mono text-[8px] uppercase tracking-[0.14em] text-vault-muted">{bytes(a.size)} · {a.uploadedBy}</div>
-                  </div>
+                  <button className="group flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={() => openMedia(a.id)}>
+                    {a.mime.startsWith('image/') ? (
+                      <img src={a.dataUrl} alt="" className="h-9 w-12 shrink-0 border border-white/10 object-cover" />
+                    ) : (
+                      <span className="flex h-9 w-12 shrink-0 items-center justify-center border border-white/10"><FileText size={14} className="text-vault-text2" strokeWidth={1.5} /></span>
+                    )}
+                    <span className="min-w-0">
+                      <span className="block truncate text-[11.5px] text-vault-text group-hover:text-vault-red">{a.name}</span>
+                      <span className="block font-mono text-[9px] uppercase tracking-[0.12em] text-vault-muted">{bytes(a.size)} · {a.uploadedBy}</span>
+                    </span>
+                  </button>
                   <a href={a.dataUrl} download={a.name} className="text-vault-muted transition-colors hover:text-vault-text" aria-label="Download"><Download size={13} /></a>
                   {!isReadOnly && (
                     <button className="text-vault-muted transition-colors hover:text-vault-red" onClick={() => void call(zeus.profiles.removeAttachment(a.id)).then(() => reload())} aria-label="Remove attachment">
@@ -560,10 +577,7 @@ export function Dossier() {
         </div>
       </div>
 
-      {/* Lightbox for gallery images */}
-      <Modal open={!!lightbox} onClose={() => setLightbox(null)} title="Attachment Preview" width="max-w-3xl">
-        {lightbox && <img src={lightbox} alt="attachment" className="max-h-[70vh] w-full object-contain" />}
-      </Modal>
+      <MediaViewer items={media} activeId={params.get('media')} onSelect={(mediaId) => openMedia(mediaId, true)} onClose={() => openMedia(null, true)} />
 
       <ConfirmModal
         open={confirmArchive}

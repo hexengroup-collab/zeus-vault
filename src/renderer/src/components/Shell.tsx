@@ -13,6 +13,8 @@ const SECTION_TITLES: Record<string, string> = {
   '/b2b': 'B2B Contacts',
   '/profiles/new': 'Create Profile',
   '/search': 'Global Search',
+  '/person-finder': 'Person Finder',
+  '/id-scan': 'Scan ID',
   '/categories': 'Categories',
   '/countries': 'Countries',
   '/favorites': 'Favorites',

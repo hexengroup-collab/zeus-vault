@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { Db } from '../db/sqlite'
 import { AppError, assertFound } from '../lib/errors'
 import { presetDir, ensureWritableDir } from '../lib/vision'
+import { removeSidecars, verifySnapshot } from './restore'
 import type { AuditService, Actor } from './audit'
 import type { SettingsService } from './settings'
 import type { BackupEntry } from '../../shared/types'
@@ -40,6 +41,21 @@ export class BackupService {
     this.prune(actor)
     this.audit.record(actor, { eventType: 'BACKUP_CREATED', targetType: 'system', detail: `${mode === 'encrypted' ? 'Encrypted' : 'Plain'} backup created: ${path.basename(filePath)}` })
     return { id, label: safeLabel, mode, path: filePath, size, createdAt: now, createdBy: actor.username, status: 'complete' }
+  }
+
+  /** Writes a passphrase-protected backup to a location the user picked. It is not listed or pruned. */
+  exportPortable(filePath: string, seal: () => Buffer, actor: Actor): { filePath: string; size: number } {
+    const data = seal()
+    const tmp = `${filePath}.tmp`
+    try {
+      fs.writeFileSync(tmp, data, { mode: 0o600 })
+      fs.renameSync(tmp, filePath)
+    } catch (e) {
+      fs.rmSync(tmp, { force: true })
+      throw e
+    }
+    this.audit.record(actor, { eventType: 'BACKUP_CREATED', targetType: 'system', detail: `Recovery backup created: ${path.basename(filePath)}` })
+    return { filePath, size: data.length }
   }
 
   private prune(actor: Actor): void {
@@ -84,35 +100,50 @@ export class BackupService {
   }
 
   /**
-   * Restores an encrypted or plain backup over the live database. Caller must
-   * relaunch the application afterwards. The current database is kept as a
+   * Restores an encrypted or plain backup over the live database. The backup is
+   * decrypted and verified before anything is touched. Caller must relaunch the
+   * application afterwards, also on RESTORE_ROLLED_BACK. The current database is kept as a
    * safety copy next to the original.
    */
-  restore(id: string, decrypt: (payload: Buffer) => Buffer, actor: Actor): void {
+  restore(id: string, decrypt: (payload: Buffer) => Buffer, fingerprint: number, actor: Actor): void {
     const row = assertFound(this.db.get<{ id: string; path: string; mode: string; label: string }>('SELECT id, path, mode, label FROM database_backups WHERE id = ?', [id]), 'Backup')
     if (!fs.existsSync(row.path)) throw new AppError('NOT_FOUND', 'Backup file is missing on disk.')
-    this.audit.record(actor, { eventType: 'BACKUP_RESTORED', targetType: 'system', detail: `Restore initiated from: ${row.label}` })
     const dbPath = this.db.path
     if (!dbPath || dbPath === ':memory:') throw new AppError('INTERNAL', 'Cannot restore an in-memory database.')
+    const staged = `${dbPath}.restore-${Date.now()}.tmp`
     const safety = `${dbPath}.pre-restore-${Date.now()}.bak`
-    fs.copyFileSync(dbPath, safety)
     try {
       if (row.mode === 'encrypted') {
-        const plain = decrypt(fs.readFileSync(row.path))
-        this.db.close()
-        fs.writeFileSync(dbPath, plain)
+        let plain: Buffer
+        try {
+          plain = decrypt(fs.readFileSync(row.path))
+        } catch {
+          throw new AppError('VALIDATION', 'The backup is damaged or belongs to a different vault. Nothing was changed.')
+        }
+        fs.writeFileSync(staged, plain, { mode: 0o600 })
       } else {
-        this.db.close()
-        fs.copyFileSync(row.path, dbPath)
+        fs.copyFileSync(row.path, staged)
       }
+      verifySnapshot(staged, fingerprint)
+      this.audit.record(actor, { eventType: 'BACKUP_RESTORED', targetType: 'system', detail: `Restore initiated from: ${row.label}` })
+      // VACUUM INTO includes changes still in the write-ahead log; a file copy would not.
+      this.db.exec(`VACUUM INTO '${safety.replace(/'/g, "''")}'`)
     } catch (e) {
-      // Attempt rollback from safety copy
+      fs.rmSync(staged, { force: true })
+      throw e
+    }
+    this.db.close()
+    try {
+      removeSidecars(dbPath)
+      fs.renameSync(staged, dbPath)
+    } catch (e) {
+      fs.rmSync(staged, { force: true })
       try {
         fs.copyFileSync(safety, dbPath)
       } catch {
         /* leave safety file for manual recovery */
       }
-      throw new AppError('INTERNAL', `Restore failed and was rolled back. ${(e as Error).message}`)
+      throw new AppError('RESTORE_ROLLED_BACK', `Restore failed and was rolled back. ${(e as Error).message}`)
     }
   }
 

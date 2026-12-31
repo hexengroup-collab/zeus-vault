@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
+import { APP_VERSION } from '../../shared/constants'
 import { randomHex, safeEqual } from '../lib/crypto'
 import { AppError } from '../lib/errors'
 import type { AppContext } from '../services/context'
@@ -193,7 +194,7 @@ export class McpLayer {
 
   buildServer(principal?: { userId: string; username: string } | null): McpServer {
     const ctx = this.ctx
-    const server = new McpServer({ name: 'zeus-vault', version: '1.0.0' })
+    const server = new McpServer({ name: 'zeus-vault', version: APP_VERSION })
     const profiles = ctx.profiles!
 
     server.registerTool('dashboard_overview', {

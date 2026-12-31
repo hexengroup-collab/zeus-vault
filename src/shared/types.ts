@@ -425,6 +425,48 @@ export interface PhotoMatch {
   faceDetected: boolean
   label: string
   image: string | null
+  imageId: string | null
+}
+
+export type IdFieldKey = 'fullName' | 'dob' | 'gender' | 'nationality' | 'documentNumber' | 'issueDate' | 'expiryDate' | 'street' | 'city' | 'state' | 'postalCode' | 'country'
+
+export interface IdField {
+  key: IdFieldKey
+  label: string
+  value: string
+  confidence: 'certain' | 'inferred' | 'uncertain'
+}
+
+export interface IdDocument {
+  type: 'passport' | 'id_card' | 'driver_license' | 'unknown'
+  /** All check digits of the machine-readable zone agree. */
+  mrzVerified: boolean
+  fields: IdField[]
+}
+
+export interface IdMatch {
+  profileId: string
+  name: string
+  code: string
+  avatar: string | null
+  score: number
+  reasons: string[]
+}
+
+export interface IdScanResult extends IdDocument {
+  /** Clockwise turn that makes each image upright. */
+  angles: number[]
+}
+
+export interface IdApplyInput {
+  /** Update this dossier, or create a new one when empty. */
+  profileId?: string | null
+  type: IdDocument['type']
+  fields: { key: IdFieldKey; value: string }[]
+  images: { name: string; dataUrl: string }[]
+  /** Which image shows the face, with its descriptor. */
+  face?: { image: number; desc: number[] } | null
+  avatar?: string | null
 }
 
 export interface NlpAlias {
@@ -652,6 +694,8 @@ export interface SetupStatus {
   hasUsers: boolean
   encryptionAvailable: boolean
   osKeychain: boolean
+  /** Set when a vault exists on this computer but cannot be opened. */
+  openError: string | null
 }
 
 export interface SetupInput {

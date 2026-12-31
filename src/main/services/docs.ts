@@ -67,22 +67,47 @@ interface Row {
 }
 
 export class DocsService {
-  private worker: Worker | null = null
+  private worker: Promise<Worker> | null = null
+  private users = 0
   private running = false
 
   constructor(private db: Db) {}
 
-  private async getWorker(): Promise<Worker> {
-    if (!this.worker) {
-      this.worker = await createWorker('eng', 1, { langPath: ocrDir(), gzip: false, cacheMethod: 'none', logger: () => {} })
+  /** Shares one OCR engine and frees it when idle: it holds a lot of memory. */
+  private async withWorker<T>(fn: (worker: Worker) => Promise<T>): Promise<T> {
+    this.users++
+    try {
+      this.worker ??= createWorker('eng', 1, { langPath: ocrDir(), gzip: false, cacheMethod: 'none', logger: () => {} })
+      return await fn(await this.worker)
+    } finally {
+      await this.release()
     }
-    return this.worker
   }
 
-  private async releaseWorker(): Promise<void> {
+  private async release(): Promise<void> {
+    if (--this.users > 0) return
     const worker = this.worker
     this.worker = null
-    await worker?.terminate().catch(() => undefined)
+    await worker?.then((w) => w.terminate()).catch(() => undefined)
+  }
+
+  /** Reads an image, turning it when the text is sideways or upside down. */
+  readImage(dataUrl: string): Promise<{ text: string; angle: number }> {
+    return this.withWorker(async (worker) => {
+      const scan = await prepareForOcr(dataUrl)
+      let best = { text: '', angle: 0, confidence: -1 }
+      for (const angle of [0, 90, 270, 180]) {
+        const { data } = await worker.recognize(angle ? await sharp(scan).rotate(angle).png().toBuffer() : scan)
+        if (data.confidence > best.confidence) best = { text: data.text ?? '', angle, confidence: data.confidence }
+        if (best.confidence >= 60) break
+      }
+      return { text: best.text.slice(0, 20000), angle: best.angle }
+    })
+  }
+
+  text(attachmentId: string): { status: string; text: string } {
+    const r = this.db.get<{ status: string; text: string }>('SELECT status, text FROM document_text WHERE attachment_id = ?', [attachmentId])
+    return { status: r?.status ?? 'none', text: r?.text ?? '' }
   }
 
   /** Resumes work interrupted by a shutdown and drains anything still queued. */
@@ -131,6 +156,7 @@ export class DocsService {
   async drain(): Promise<void> {
     if (this.running) return
     this.running = true
+    this.users++ // hold the engine for the whole queue, not per document
     try {
       let row = this.db.get<Row>(`SELECT attachment_id, profile_id, status FROM document_text WHERE status='queued' ORDER BY updated_at ASC LIMIT 1`)
       while (row) {
@@ -138,10 +164,9 @@ export class DocsService {
         try {
           const att = this.db.get<{ blob: string }>(`SELECT blob FROM attachments WHERE id=?`, [row.attachment_id])
           if (!att) throw new Error('Attachment no longer exists')
-          const worker = await this.getWorker()
-          const { data } = await worker.recognize(await prepareForOcr(att.blob))
+          const { text } = await this.readImage(att.blob)
           this.db.run(`UPDATE document_text SET status='done', text=?, error=NULL, updated_at=? WHERE attachment_id=?`, [
-            (data.text ?? '').slice(0, 20000),
+            text,
             new Date().toISOString(),
             row.attachment_id,
           ])
@@ -156,8 +181,7 @@ export class DocsService {
         row = this.db.get<Row>(`SELECT attachment_id, profile_id, status FROM document_text WHERE status='queued' ORDER BY updated_at ASC LIMIT 1`)
       }
     } finally {
-      // The OCR engine holds a lot of memory; do not keep it while idle.
-      await this.releaseWorker()
+      await this.release()
       this.running = false
     }
     // Pick up anything queued while the engine was shutting down.

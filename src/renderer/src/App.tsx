@@ -14,6 +14,7 @@ import { Dossier } from '@/pages/Dossier'
 import { B2bContacts } from '@/pages/B2bContacts'
 import { SearchPage } from '@/pages/Search'
 import { PersonFinder } from '@/pages/PersonFinder'
+import { IdScan } from '@/pages/IdScan'
 import { detectPeople, captureDescriptor } from '@/lib/facefinder'
 
 declare global {
@@ -49,7 +50,7 @@ function VaultRoutes() {
     const boot = async () => {
       try {
         const status = await call(zeus.setup.status())
-        if (!status.initialized) {
+        if (!status.initialized || status.openError) {
           useSession.getState().setBoot('needs-setup')
           return
         }
@@ -117,6 +118,7 @@ function VaultRoutes() {
         <Route path="/search" element={<SearchPage />} />
 
         <Route path="/person-finder" element={<PersonFinder />} />
+        <Route path="/id-scan" element={<IdScan />} />
         <Route path="/categories" element={<Categories />} />
         <Route path="/countries" element={<Countries />} />
         <Route path="/favorites" element={<Favorites />} />

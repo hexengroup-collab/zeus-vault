@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Image as ImageIcon, ScanFace, Users } from 'lucide-react'
 import { call, zeus } from '@/lib/api'
 import { detectPeople, type DetectedFace } from '@/lib/facefinder'
+import { takeHandoff } from '@/lib/handoff'
+import { dataUrlToFile } from '@/lib/images'
 import { toastError, toastOk } from '@/stores/toast'
 import type { ProfileListItem } from '@shared/types'
 
@@ -47,7 +49,7 @@ export function PersonFinder() {
 
   const saveFaceTo = async (face: DetectedFace, profile: ProfileListItem) => {
     try {
-      await call(zeus.photos.saveFace({ profileId: profile.id, cropDataUrl: face.crop, geom: undefined, desc: face.desc ?? undefined }))
+      await call(zeus.photos.saveFace({ profileId: profile.id, cropDataUrl: face.crop, desc: face.desc ?? undefined }))
       toastOk('Face saved', `${face.match ? 'updated' : 'new'} reference under ${profile.fullName} (${profile.profileCode})`)
       setSaveFor(null)
     } catch (e) {
@@ -76,11 +78,11 @@ export function PersonFinder() {
         toastError('No faces found', 'Try a clearer, front-facing photo.')
         return
       }
-      toastOk(`${detected.length} face${detected.length === 1 ? '' : 's'} found`, 'Matching each face against stored face descriptors (distance ≤ 0.6)…')
+      toastOk(`${detected.length} face${detected.length === 1 ? '' : 's'} found`, 'Matching each face against stored face descriptors …')
       const withMatch = await Promise.all(
         detected.map(async (f) => {
           try {
-            const hits = await call(zeus.photos.matchFace({ cropDataUrl: f.crop, geom: f.geom ?? undefined, desc: f.desc ?? undefined, quality: f.quality }))
+            const hits = await call(zeus.photos.matchFace({ cropDataUrl: f.crop, geom: f.geom ?? undefined, desc: f.desc ?? undefined }))
             const best = hits[0]
             return best ? { ...f, match: { profileId: best.profileId, score: best.score, distance: best.distance, name: best.name, code: best.code } } : f
           } catch {
@@ -96,6 +98,12 @@ export function PersonFinder() {
       setBusy(false)
     }
   }
+
+  useEffect(() => {
+    const image = takeHandoff()
+    if (image) void onFile(dataUrlToFile(image.name, image.dataUrl))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
     <div className="mx-auto max-w-5xl p-6">

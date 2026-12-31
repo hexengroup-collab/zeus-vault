@@ -112,6 +112,15 @@ export class ProfilesService {
     ])
   }
 
+  /** Rebuilds the search index once after an update that widens what is indexed. */
+  reindexIfNeeded(): void {
+    if (this.settings.getRaw('search.index_version') === '2') return
+    this.db.transaction(() => {
+      for (const { id } of this.db.all<{ id: string }>('SELECT id FROM profiles WHERE deleted_at IS NULL')) this.syncFts(id)
+      this.settings.setRaw('search.index_version', '2')
+    })
+  }
+
   syncFts(profileId: string): void {
     try {
       this.db.run('DELETE FROM profiles_fts WHERE profile_id = ?', [profileId])
@@ -120,6 +129,9 @@ export class ProfilesService {
     }
     const row = this.db.get<Record<string, unknown>>(
       `SELECT p.full_name, p.username, p.city, p.state, p.country, p.tags_text, p.notes,
+              p.dob || ' ' || p.nationality || ' ' || p.profile_code || ' ' ||
+              COALESCE(ad.street || ' ' || ad.apartment || ' ' || ad.city || ' ' || ad.state || ' ' || ad.postal_code || ' ' || ad.country, '') || ' ' ||
+              COALESCE(pf.company || ' ' || pf.occupation || ' ' || pf.job_title, '') AS extra,
               COALESCE(cat.name,'') AS category,
               COALESCE(pc.primary_email,'') || ' ' || COALESCE(pc.secondary_email,'') || ' ' || COALESCE(pc.alt_email,'') || ' ' || COALESCE(pf.work_email,'') || ' ' || COALESCE(pa.login_email,'') AS emails,
               COALESCE(pc.primary_phone,'') || ' ' || COALESCE(pc.secondary_phone,'') AS phones
@@ -128,11 +140,17 @@ export class ProfilesService {
          LEFT JOIN profile_contacts pc ON pc.profile_id = p.id
          LEFT JOIN profile_professional pf ON pf.profile_id = p.id
          LEFT JOIN profile_accounts pa ON pa.profile_id = p.id
+         LEFT JOIN profile_addresses ad ON ad.profile_id = p.id
         WHERE p.id = ?`,
       [profileId],
     )
     if (!row) return
     const str = (v: unknown) => String(v ?? '')
+    // Encrypted values never enter the index. Numbers are also indexed without
+    // separators, so "1990 2233 4455" is found as 199022334455 too.
+    const custom = this.db
+      .all<{ value: string }>("SELECT value FROM profile_custom_fields WHERE profile_id = ? AND value_enc = 0 AND value <> ''", [profileId])
+      .flatMap(({ value }) => (/\d[\s-]+\d/.test(value) ? [value, value.replace(/[\s-]+/g, '')] : [value]))
     const params: Param[] = [
       profileId,
       str(row.full_name),
@@ -144,7 +162,7 @@ export class ProfilesService {
       str(row.country),
       str(row.category),
       str(row.tags_text),
-      str(row.notes),
+      [row.notes, row.extra, ...custom].map(str).join(' '),
     ]
     this.db.run(
       `INSERT INTO profiles_fts(profile_id, full_name, username, emails, phones, city, state, country, category, tags, notes)
@@ -333,7 +351,7 @@ export class ProfilesService {
     if (term) {
       const tokens = term
         .split(/\s+/)
-        .map((t) => t.replace(/"/g, '').replace(/[^\w@.-]/g, ''))
+        .map((t) => t.replace(/[^\p{L}\p{M}\p{N}_@.-]/gu, ''))
         .filter(Boolean)
       const ftsTerm = tokens.map((t) => `"${t}"*`).join(' AND ')
       let ftsIds: string[] | null = null

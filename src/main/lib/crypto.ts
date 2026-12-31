@@ -78,6 +78,44 @@ export function decryptBuffer(payload: Buffer, key: Buffer): Buffer {
   return Buffer.concat([decipher.update(ct), decipher.final()])
 }
 
+// ---- Portable (passphrase-protected) backups ----
+// Layout: magic(8) | argon m(4) | argon t(4) | salt(16) | iv(12) | tag(16) | ciphertext.
+// Everything before the tag is authenticated.
+
+const PORTABLE_MAGIC = Buffer.from('ZVPORT1\n', 'latin1')
+const PORTABLE_HEADER = 44
+const PORTABLE_ARGON = { m: 64 * 1024, t: 3 }
+
+function portableKey(passphrase: string, salt: Buffer, m: number, t: number): Buffer {
+  return Buffer.from(argon2id(passphrase.normalize('NFKC'), salt, { m, t, p: 1, dkLen: 32 }))
+}
+
+export function sealPortable(payload: Buffer, passphrase: string): Buffer {
+  const header = Buffer.alloc(PORTABLE_HEADER)
+  PORTABLE_MAGIC.copy(header, 0)
+  header.writeUInt32BE(PORTABLE_ARGON.m, 8)
+  header.writeUInt32BE(PORTABLE_ARGON.t, 12)
+  randomBytes(28).copy(header, 16)
+  const key = portableKey(passphrase, header.subarray(16, 32), PORTABLE_ARGON.m, PORTABLE_ARGON.t)
+  const cipher = createCipheriv('aes-256-gcm', key, header.subarray(32, 44))
+  cipher.setAAD(header)
+  const ct = Buffer.concat([cipher.update(payload), cipher.final()])
+  return Buffer.concat([header, cipher.getAuthTag(), ct])
+}
+
+export function openPortable(file: Buffer, passphrase: string): Buffer {
+  if (file.length < PORTABLE_HEADER + 16 || !file.subarray(0, 8).equals(PORTABLE_MAGIC)) throw new Error('Not a Zeus Vault recovery backup')
+  const header = file.subarray(0, PORTABLE_HEADER)
+  const m = header.readUInt32BE(8)
+  const t = header.readUInt32BE(12)
+  // The costs are read before anything is authenticated: bound them.
+  if (m < 19 * 1024 || m > 256 * 1024 || t < 2 || t > 10) throw new Error('Unsupported recovery backup parameters')
+  const decipher = createDecipheriv('aes-256-gcm', portableKey(passphrase, header.subarray(16, 32), m, t), header.subarray(32, 44))
+  decipher.setAAD(header)
+  decipher.setAuthTag(file.subarray(PORTABLE_HEADER, PORTABLE_HEADER + 16))
+  return Buffer.concat([decipher.update(file.subarray(PORTABLE_HEADER + 16)), decipher.final()])
+}
+
 export function deriveWrapKey(passphrase: string, saltHex: string): Buffer {
   const out = blake2b(new TextEncoder().encode(passphrase), {
     dkLen: 32,

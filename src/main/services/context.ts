@@ -14,9 +14,11 @@ import { CategoriesService } from './categories'
 import { SearchService } from './search'
 import { PhotosService } from './photos'
 import { DocsService } from './docs'
+import { IdScanService } from './idscan'
 import { NlpService } from './nlp'
 import { TransferService } from './transfer'
 import { BackupService } from './backup'
+import { restorePortable } from './restore'
 import { SecurityService } from './security'
 import { B2bService } from './b2b'
 import { FileSecretStore, type SecretStore } from './secrets'
@@ -42,6 +44,7 @@ export interface VaultContext {
   search: SearchService | null
   photos: PhotosService | null
   docs: DocsService | null
+  idscan: IdScanService | null
   nlp: NlpService | null
   transfer: TransferService | null
   backup: BackupService | null
@@ -66,6 +69,7 @@ export class AppContext {
   search: SearchService | null = null
   photos: PhotosService | null = null
   docs: DocsService | null = null
+  idscan: IdScanService | null = null
   nlp: NlpService | null = null
   transfer: TransferService | null = null
   backup: BackupService | null = null
@@ -141,6 +145,7 @@ export class AppContext {
     this.search = new SearchService(db, this.profiles)
     this.photos = new PhotosService(db)
     this.docs = new DocsService(db)
+    this.idscan = new IdScanService(db, this.docs, this.photos, this.profiles)
     this.nlp = new NlpService(db)
     this.profiles!.photoHook = (profileId, imageId, kind) => this.photos!.enqueue(profileId, imageId, kind)
     this.profiles!.photoRemovedHook = (profileId, imageId, kind) => this.photos!.removeToken(profileId, imageId, kind)
@@ -153,6 +158,7 @@ export class AppContext {
         }
         this.photos!.resume()
         this.docs!.resume()
+        this.profiles!.reindexIfNeeded()
         if ((db.value<number>('SELECT COUNT(*) FROM text_embeddings') ?? 0) === 0) {
           this.nlp!.embedAll()
         }
@@ -215,6 +221,15 @@ export class AppContext {
         detail: `Seeded ${seeded} fictional demonstration profile(s) and ${b2bSeeded} B2B contact(s)`,
       })
     }
+  }
+  /** Restores a passphrase-protected backup. The app must relaunch afterwards. */
+  restorePortable(sealed: Buffer, passphrase: string): void {
+    restorePortable({
+      paths: this.paths,
+      wrapPath: this.wrapPath(),
+      writeWrapKey: (key) => this.writeWrapKey(key),
+      closeLive: () => this.close(),
+    }, sealed, passphrase)
   }
   deviceName(): string {
     return `${os.hostname()} · ${process.platform}`

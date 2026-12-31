@@ -6,6 +6,7 @@ import {
   encryptBuffer,
   fingerprintHex,
   randomHex,
+  sealPortable,
 } from '../lib/crypto'
 import { Db } from '../db/sqlite'
 import { migrate } from '../db/schema'
@@ -126,14 +127,23 @@ export class Vault {
     Vault.writeKeyFile(this.paths, file)
   }
 
-  createEncryptedSnapshot(): Buffer {
+  private snapshot(): Buffer {
     const snapshotPath = path.join(this.paths.dataDir, `snapshot-${randomHex(6)}.db`)
     this.db.exec(`VACUUM INTO '${snapshotPath.replace(/'/g, "''")}'`)
     try {
-      return encryptBuffer(fs.readFileSync(snapshotPath), this.backupKey)
+      return fs.readFileSync(snapshotPath)
     } finally {
       fs.rmSync(snapshotPath, { force: true })
     }
+  }
+
+  createEncryptedSnapshot(): Buffer {
+    return encryptBuffer(this.snapshot(), this.backupKey)
+  }
+
+  /** A backup that carries its own key, sealed by a passphrase, for use on any computer. */
+  createPortableSnapshot(passphrase: string): Buffer {
+    return sealPortable(Buffer.concat([this.masterKey, this.snapshot()]), passphrase)
   }
 
   decryptSnapshot(payload: Buffer): Buffer {

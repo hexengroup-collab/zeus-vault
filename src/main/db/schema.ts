@@ -609,6 +609,8 @@ export const MIGRATIONS: Migration[] = [
   },
 ]
 
+export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version
+
 export function migrate(db: Db): { version: number; applied: number[] } {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`)
   const current = Number(db.value<number>('SELECT MAX(version) FROM schema_migrations') ?? 0)

@@ -20,6 +20,32 @@ export function Backups() {
   const [deleteTarget, setDeleteTarget] = useState<BackupEntry | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<BackupEntry | null>(null)
 
+  const [phrase, setPhrase] = useState('')
+  const [phraseAgain, setPhraseAgain] = useState('')
+  const [portableBusy, setPortableBusy] = useState(false)
+  const [portableRestore, setPortableRestore] = useState(false)
+
+  const exportPortable = async () => {
+    if (portableBusy) return
+    if (phrase !== phraseAgain) {
+      toastError('Passphrases do not match', 'Type the same passphrase twice.')
+      return
+    }
+    setPortableBusy(true)
+    try {
+      const saved = await call(zeus.backup.exportPortable(phrase))
+      if (saved) {
+        setPhrase('')
+        setPhraseAgain('')
+        toastOk('Recovery backup saved', `${bytes(saved.size)} · ${saved.filePath}`)
+      }
+    } catch (e) {
+      toastError('Recovery backup failed', e instanceof Error ? e.message : undefined)
+    } finally {
+      setPortableBusy(false)
+    }
+  }
+
   const create = async (mode: 'encrypted' | 'plain') => {
     if (busy) return
     setBusy(mode)
@@ -73,6 +99,21 @@ export function Backups() {
           <button className="vault-btn" onClick={() => void create('plain')} disabled={!!busy} title="Unencrypted SQLite copy - handle with care">
             <Download size={12} /> {busy === 'plain' ? 'Copying…' : 'Plain Copy'}
           </button>
+        </div>
+      )}
+
+      {isAdmin && (
+        <div className="vault-panel mt-5 p-4">
+          <div className="micro-label">Recovery backup · works on any computer</div>
+          <p className="mt-1.5 text-[10.5px] leading-relaxed text-vault-text2">
+            Regular encrypted snapshots only open on this Windows account. Keep a recovery backup on another drive to survive a disk failure, a new PC or a reinstall. Without its passphrase nobody can open it.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <input type="password" autoComplete="new-password" className="vault-input h-10 min-w-44 flex-1 px-3 font-mono" placeholder="Passphrase (12+ characters)" aria-label="Recovery passphrase" value={phrase} onChange={(e) => setPhrase(e.target.value)} />
+            <input type="password" autoComplete="new-password" className="vault-input h-10 min-w-44 flex-1 px-3 font-mono" placeholder="Repeat passphrase" aria-label="Repeat recovery passphrase" value={phraseAgain} onChange={(e) => setPhraseAgain(e.target.value)} />
+            <button className="vault-btn vault-btn-primary" onClick={() => void exportPortable()} disabled={portableBusy || !phrase}><ShieldCheck size={12} /> {portableBusy ? 'Sealing…' : 'Save recovery backup'}</button>
+            <button className="vault-btn" onClick={() => setPortableRestore(true)} disabled={portableBusy || !phrase} title="Enter the backup's passphrase first"><RotateCcw size={12} /> Restore from file</button>
+          </div>
         </div>
       )}
 
@@ -139,6 +180,21 @@ export function Backups() {
             reload()
           } catch (e) {
             toastError('Delete failed', e instanceof Error ? e.message : undefined)
+          }
+        }}
+      />
+      <ConfirmModal
+        open={portableRestore}
+        onClose={() => setPortableRestore(false)}
+        title="Restore recovery backup"
+        message="The whole vault, including its accounts and passwords, will be replaced with the file you choose next, and Zeus Vault will relaunch. The current vault is kept in a pre-restore folder."
+        confirmLabel="Choose File & Restore"
+        danger={false}
+        onConfirm={async () => {
+          try {
+            await call(zeus.backup.restorePortable(phrase))
+          } catch (e) {
+            toastError('Restore failed', e instanceof Error ? e.message : undefined)
           }
         }}
       />
