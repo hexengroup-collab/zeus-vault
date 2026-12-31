@@ -59,7 +59,7 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 | --- | --- | --- |
 | Storage | Encrypted everywhere (AES-256-GCM field encryption, Argon2id, hash-chained audit ledger) | Spreadsheet / CSV / CLIs of plain text |
 | Visual search | On-device face descriptors (ageitgey-style distance matching) + perceptual tokens across every photo and attachment | Photo albums, no identity matching |
-| Person finding | MediaPipe detection incl. side profiles, 478-point biometrics (x, y, z), 4-crop ensembles, quality-aware precision, strict tolerance + margin rules, shame-free "no confident match" verdicts | None |
+| Person finding | MediaPipe detection incl. side profiles, small faces such as ID portraits, 128-value face descriptors from 4 crops, measured distance limits + margin rule, plain "no confident match" verdicts | None |
 | Text + NLP | Natural-language queries with alias translation and tolerant recall | Keyword filters only |
 | Semantic search | TF-IDF local embeddings, semantic profile ranking | None |
 | Documents | Offline OCR (Tesseract) on image attachments, searched by visible text and QR payloads | Manual folder digging |
@@ -336,7 +336,7 @@ npm run dev
 ```powershell
 npm run build      # renderer + main production build
 npm run dist       # NSIS installer into release/
-npm test           # typecheck plus 16 unit tests (crypto, profile lifecycle, auth lockdown, NLP)
+npm test           # 71 tests (crypto, profiles, auth, NLP, scanning, ID reading, backup and restore)
 ```
 
 **Verify the application shell**
@@ -363,6 +363,10 @@ src/
       search.ts        NL query translation and saved searches
       transfer.ts      CSV/JSON/XLSX import, exports, dossier PDFs
       backup.ts        encrypted/plain snapshots, restore, retention
+      restore.ts       backup verification, recovery backup restore, rollback
+      photos.ts        photo fingerprints, image search, face matching
+      docs.ts          offline OCR queue and document search
+      idscan.ts        ID matching, dossier create/update from a scan
       security.ts      integrity checks and security center data
       seed.ts          fictional demo seeding (optional first-run)
       keyring.ts       AES-256-GCM master key wrapping
@@ -373,6 +377,7 @@ src/
     nlp/
       engine.ts        deterministic field extraction with semantic categories
       query.ts         natural language query interpreter
+      idcard.ts        ID fields from OCR text and machine-readable zones
     db/
       sqlite.ts        DatabaseSync wrapper with transactions and FTS probe
       schema.ts        versioned migrations
@@ -381,7 +386,7 @@ src/
   renderer/
     src/
       App.tsx          router, boot state machine (splash/setup/lock/app)
-      pages/           all twenty-one screens (Overview ... About)
+      pages/           all screens (Overview ... About)
       components/      Sidebar, TopBar, TitleBar, ProfileTable, Modal, FieldRow
       stores/          session and toast stores (Zustand)
       lib/             clipboard, images, format helpers, useAsync
@@ -394,7 +399,7 @@ src/
     constants.ts       default settings, roles, labels, event labels
 docs/
   screenshots/         README screen captures
-tests/core.test.ts     vitest: crypto, profile lifecycle, auth lockdown, NLP
+tests/                 vitest: crypto, profiles, auth, NLP, scanning, ID reading, backup
 resources/             generated icon PNGs, icon.ico, NSIS include script
 ```
 
@@ -483,6 +488,12 @@ Enforced in the main process on every IPC call, not only in the interface.
 ---
 
 ## Roadmap
+
+Shipped in 1.2.0:
+
+- **Scan ID — live.** Face and fields from passports, licences and ID cards, matched to dossiers and searchable.
+- **Media viewer — live.** Images and documents link to similar photos, face search and ID reading.
+- **Recovery backup — live.** Passphrase-protected file that restores the vault on another computer.
 
 Shipped in 1.1.x:
 
