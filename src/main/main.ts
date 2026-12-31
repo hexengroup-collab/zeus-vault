@@ -53,7 +53,7 @@ function registerAppProtocol(): void {
       let rel = decodeURIComponent(`${host}${u.pathname}`).replace(/^\/+/, '')
       if (!rel || rel.endsWith('/')) rel = `${rel}index.html`
       const file = path.normalize(path.join(distDir, rel))
-      const ok = file.startsWith(distDir) && fs.existsSync(file) && fs.statSync(file).isFile()
+      const ok = file.startsWith(distDir + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()
       bootLog(`app-protocol ${req.url} -> ${file} ${ok ? 'ok' : '404'}`)
       if (!ok) {
         return new Response('Not found', { status: 404 })

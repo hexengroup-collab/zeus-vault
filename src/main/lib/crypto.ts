@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { argon2id } from '@noble/hashes/argon2.js'
 import { blake2b } from '@noble/hashes/blake2.js'
 import { hkdf } from '@noble/hashes/hkdf.js'
@@ -181,14 +181,14 @@ export function generatePassword(length = 20): string {
   const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)]
   while (chars.length < length) chars.push(pick(PASSWORD_ALPHABET))
   for (let i = chars.length - 1; i > 0; i--) {
-    const j = randomBytes(1)[0] % (i + 1)
+    const j = randomInt(i + 1)
     ;[chars[i], chars[j]] = [chars[j], chars[i]]
   }
   return chars.join('')
 }
 
 function pick(set: string): string {
-  return set[randomBytes(1)[0] % set.length]
+  return set[randomInt(set.length)]
 }
 
 export function maskSecret(value: string): string {
