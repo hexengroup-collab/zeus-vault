@@ -77,7 +77,7 @@ export class AppContext {
   apikeys: ApiKeysService | null = null
   mcp: McpLayer | null = null
   security: SecurityService | null = null
-  constructor(rootDir: string) {
+  constructor(rootDir: string, private readonly runQueues = true) {
     this.rootDir = rootDir
     this.paths = resolveVaultPaths(rootDir)
     this.secrets = new FileSecretStore(path.join(rootDir, 'zv-secrets.json'))
@@ -151,8 +151,9 @@ export class AppContext {
     this.profiles!.photoRemovedHook = (profileId, imageId, kind) => this.photos!.removeToken(profileId, imageId, kind)
     this.profiles!.ocrHook = (attachmentId, profileId) => this.docs!.enqueue(attachmentId, profileId)
     // Backfill existing vaults so search works without manual steps.
-    setImmediate(() => {
+    if (this.runQueues) setImmediate(() => {
       try {
+        vault.encryptOldCopies()
         if (db.value<number>('SELECT COUNT(*) FROM photo_tokens WHERE status = ? AND phash IS NOT NULL', ['done']) === 0) {
           this.photos!.enqueueAllProfiles()
         }

@@ -114,7 +114,7 @@ export class DocsService {
   resume(): void {
     if (this.running) return
     this.db.run(`UPDATE document_text SET status='queued' WHERE status='processing'`)
-    void this.drain()
+    this.db.background(this.drain())
   }
 
   enqueue(attachmentId: string, profileId: string): void {
@@ -126,7 +126,7 @@ export class DocsService {
       'queued',
       new Date().toISOString(),
     ])
-    void this.drain()
+    this.db.background(this.drain())
   }
 
   enqueueAll(): { queued: number } {
@@ -185,7 +185,7 @@ export class DocsService {
       this.running = false
     }
     // Pick up anything queued while the engine was shutting down.
-    if (this.db.get(`SELECT 1 FROM document_text WHERE status='queued' LIMIT 1`)) void this.drain()
+    if (this.db.get(`SELECT 1 FROM document_text WHERE status='queued' LIMIT 1`)) this.db.background(this.drain())
   }
 
   search(text: string): { attachmentId: string; profileId: string; name: string; snippet: string }[] {

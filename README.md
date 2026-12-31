@@ -33,7 +33,7 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 
 | Icon | Component | Implementation | Verified by |
 | --- | --- | --- | --- |
-| <img src="docs/assets/encryption-lock.png" alt="Encryption" width="64" /> | AES-256-GCM encryption | Field-level authenticated encryption with per-value random IVs and domain-separated associated data | Security Center: encryption card |
+| <img src="docs/assets/encryption-lock.png" alt="Encryption" width="64" /> | Full database encryption | The whole vault file is AES-256 encrypted, including names, photos, scans and the search index. Passwords get a second layer of AES-256-GCM field encryption | Security Center: encryption card |
 | <img src="docs/assets/fingerprint-security.png" alt="Password hashing" width="64" /> | Argon2id password hashing | m=32MB, t=3, p=1, 32 byte output, never stored plaintext | Security Center, user management |
 | <img src="docs/assets/identity-key.png" alt="OS secure keychain" width="64" /> | OS secure keychain | Master key wrapped by the platform credential store | Security Center: key protection row |
 | <img src="docs/assets/secure-database.png" alt="Database binding" width="64" /> | Database binding | Key fingerprint must match the database, or the vault refuses to open | Opening a mismatched database |
@@ -57,14 +57,14 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 
 | | Zeus Vault | Typical profile managers |
 | --- | --- | --- |
-| Storage | Encrypted everywhere (AES-256-GCM field encryption, Argon2id, hash-chained audit ledger) | Spreadsheet / CSV / CLIs of plain text |
+| Storage | Encrypted everywhere (AES-256 whole-database encryption, AES-256-GCM field encryption, Argon2id, hash-chained audit ledger) | Spreadsheet / CSV / CLIs of plain text |
 | Visual search | On-device face descriptors (ageitgey-style distance matching) + perceptual tokens across every photo and attachment | Photo albums, no identity matching |
 | Person finding | MediaPipe detection incl. side profiles, small faces such as ID portraits, 128-value face descriptors from 4 crops, measured distance limits + margin rule, plain "no confident match" verdicts | None |
 | Text + NLP | Natural-language queries with alias translation and tolerant recall | Keyword filters only |
 | Semantic search | TF-IDF local embeddings, semantic profile ranking | None |
 | Documents | Offline OCR (Tesseract) on image attachments, searched by visible text and QR payloads | Manual folder digging |
 | Photos scope | Attachments, galleries, documents — everything is tokenized once on upload, never re-scanned | None |
-| Connectivity | Local MCP server with API keys (24 tools incl. `photos_image_search`, `photos_match_face`, `photos_bind_face`), full RBAC | Zip files |
+| Connectivity | Local MCP server with API keys (29 tools incl. ID card scan, document search and face matching), per-key limits, full RBAC | Zip files |
 | Intelligence loop | Training backfill covers avatars, galleries, and attachments; confirmed identities attach as references and sharpen matching | Static records |
 | Telemetry | Zero — every byte stays on the machine, verified in Security Center | Ad-supported / cloud-locked |
 
@@ -93,10 +93,10 @@ A private encrypted dossier workstation for the desktop. Every profile is a stru
 | <img src="docs/assets/identity-key.png" alt="Key" width="48" /> | B2B Contact Intelligence | Separate business contact book with industry, website, type of work needed, primary contact, and status (Lead / Active / Dormant) |
 | <img src="docs/assets/integrity-verification.png" alt="Verification" width="48" /> | Security Center | Envelope encryption fingerprints, integrity checks, audit chain verification, sessions, login ledger |
 | <img src="docs/assets/audit-ledger.png" alt="Ledger" width="48" /> | Audit Trail | Append-only hash-chained ledger with per-field change history for every profile |
-| <img src="docs/assets/mcp-network.png" alt="MCP" width="48" /> | MCP Server Integration | Loopback-only MCP server with bearer API keys and 22 tools over the same typed API |
-| <img src="docs/assets/identity-key.png" alt="API keys" width="48" /> | API Key Management | Issue named keys from the dashboard, copy once at creation, track last use, revoke any time |
+| <img src="docs/assets/mcp-network.png" alt="MCP" width="48" /> | MCP Server Integration | Loopback-only MCP server with bearer API keys and 29 tools over the same typed API |
+| <img src="docs/assets/identity-key.png" alt="API keys" width="48" /> | API Key Management | Issue named keys from the dashboard, read-only or read and write, optional password access and expiry, copy once at creation, track last use, revoke any time |
 | <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Import and Export | CSV, JSON, XLSX import wizard with column mapping and duplicate detection; annotated exports plus encrypted backups |
-| <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Backup and Restore | Encrypted or plain point-in-time snapshots, plus a passphrase-protected recovery backup that restores on another computer. Verified before restore, with a safety copy and rollback |
+| <img src="docs/assets/secure-database.png" alt="Database" width="48" /> | Backup and Restore | Encrypted point-in-time snapshots, plus a passphrase-protected recovery backup that restores on another computer. Verified before restore, with a safety copy and rollback |
 | <img src="docs/assets/security-shield.png" alt="Roles" width="48" /> | Role-Based Access | Administrator, Standard, Read-Only roles, enforced server-side |
 | <img src="docs/assets/encryption-lock.png" alt="Session lock" width="48" /> | Lock and Sessions | Persisted manual lock, single active session per user, 90-day trusted device sessions, inactivity vault sealing |
 
@@ -270,7 +270,9 @@ flowchart TD
     LOCK --> KEY["OS Secure Keychain"]
     KEY --> MASTER["Wrapped Master Key"]
     MASTER --> AES["AES-256-GCM Field Encryption"]
+    MASTER --> PAGES["AES-256 Database Encryption"]
     AES --> DB[("Encrypted SQLite Database")]
+    PAGES --> DB
     DB --> AUDIT["Hash-Chained Audit Ledger"]
     AUDIT --> VERIFY["Integrity Verification"]
     VERIFY --> CMD["Command Deck"]
@@ -282,6 +284,7 @@ Each box maps to a real subsystem in `src/main`:
 
 - `services/auth.ts`: Argon2id, login throttling, single active session, 90-day trusted device, vault lock and inactivity sealing.
 - `services/keyring.ts`: AES-256-GCM wrapping of the master key with an OS keychain reference.
+- `db/encryption.ts`: opens the encrypted database and converts vaults from versions before 1.2.0.
 - `lib/crypto.ts`: AES-256-GCM field encryption, hashing, strength estimation, masked secrets.
 - `services/audit.ts`: SHA-256 hash chain with an append-only guard trigger.
 - `services/security.ts`: PRAGMA quick_check, foreign key sweep, encrypted field spot decryption.
@@ -362,7 +365,7 @@ src/
       categories.ts    custom profile categories
       search.ts        NL query translation and saved searches
       transfer.ts      CSV/JSON/XLSX import, exports, dossier PDFs
-      backup.ts        encrypted/plain snapshots, restore, retention
+      backup.ts        encrypted snapshots, restore, retention
       restore.ts       backup verification, recovery backup restore, rollback
       photos.ts        photo fingerprints, image search, face matching
       docs.ts          offline OCR queue and document search
@@ -379,7 +382,8 @@ src/
       query.ts         natural language query interpreter
       idcard.ts        ID fields from OCR text and machine-readable zones
     db/
-      sqlite.ts        DatabaseSync wrapper with transactions and FTS probe
+      sqlite.ts        database wrapper with transactions and FTS probe
+      encryption.ts    whole-database encryption, conversion of older vaults
       schema.ts        versioned migrations
   preload/
     preload.ts         contextBridge surface (window.zeus)
@@ -407,7 +411,7 @@ resources/             generated icon PNGs, icon.ico, NSIS include script
 
 ## MCP and API Documentation
 
-Zeus Vault exposes a Model Context Protocol server over loopback HTTP. Any agent that speaks MCP can connect while the vault is unlocked.
+Zeus Vault exposes a Model Context Protocol server over loopback HTTP. Any agent that speaks MCP can connect once it is turned on in Settings and you have signed in.
 
 **Endpoint**
 
@@ -415,13 +419,16 @@ Zeus Vault exposes a Model Context Protocol server over loopback HTTP. Any agent
 http://127.0.0.1:7421/mcp
 ```
 
-Transport: Streamable HTTP (stateless). The server listens only on loopback and never on the network.
+Transport: Streamable HTTP (stateless). The server listens only on loopback and never on the network. Requests from websites are refused (any `Origin` header, or a `Host` that is not this computer).
 
 **API keys**
 
 - Issue keys from the **Overview dashboard > 04 - Access / API Keys** card: pick a label, click Generate, copy the key **once** (it is shown one time only), paste it into your MCP client config.
 - Keys are stored **hashed** (SHA-256) with a display hint of their last four characters, never in plaintext.
 - Each key belongs to the user who issued it; tools run with that user's role. Revoke any time from the same card.
+- Choose per key: **read only** or **read and write**, whether it **may read stored passwords** (off by default), and an optional **expiry**. Keys made before 1.2.0 keep the access they had.
+- API keys **keep working while the vault is locked**. To stop them when it locks, turn off **Settings > MCP Layer > API keys work while the vault is locked**.
+- Restoring a backup revokes all API keys, so a key you revoked earlier cannot come back.
 - The Settings MCP card shows state, port, endpoint, and client config template. Enabled state can be toggled there; key management stays on the dashboard.
 
 **Client configuration**
@@ -444,7 +451,7 @@ Transport: Streamable HTTP (stateless). The server listens only on loopback and 
 Zeus Vault.exe --mcp-serve
 ```
 
-The stdio process mounts the same tool registry and honors the same locked/unlocked states.
+The stdio process offers the same tools and acts as the user signed in to the app. It needs the MCP layer turned on, and it stops when that user locks the vault or signs out.
 
 **Available tools**
 
@@ -455,18 +462,21 @@ The stdio process mounts the same tool registry and honors the same locked/unloc
 | `profiles_create`, `profiles_update` | Write access (standard role and up) |
 | `profiles_lifecycle`, `profiles_duplicate`, `profiles_favorite` | Archive / restore / soft-delete, duplicate, favorite |
 | `profiles_field_history`, `profiles_audit`, `audit_list` | Change history and audit trail |
+| `profiles_semantic_search`, `documents_search`, `documents_text` | Search by meaning, and search or read the text found in documents |
+| `id_card_scan`, `id_card_apply` | Read an ID card and find matching people; save the fields (standard role and up) |
+| `photos_image_search`, `photos_match_face`, `photos_bind_face` | Visual search, face matching, and saving a face reference (standard role and up) |
 | `nlp_extract` | Deterministic offline extraction (semantic categories plus confidence) |
 | `categories_list` | Categories with profile counts |
 | `b2b_list`, `b2b_create`, `b2b_update`, `b2b_delete` | B2B companies contact book |
 | `users_list` | Administrative account listing |
 | `security_integrity` | Database integrity report |
-| `export_profiles` | CSV / JSON / XLSX / PDF export (sensitive fields need an explicit flag) |
+| `export_profiles` | CSV / JSON / XLSX / PDF export (standard role and up) |
 
 **Authentication contract**
 
-- Wrong key, missing header, or revoked key return an MCP error (-32001 Unauthorized).
-- When the vault is locked, every tool call fails with a structured error telling the agent (and the operator) to unlock the app.
-- Passwords are never returned by `profiles_get` unless `includeSensitive: true` is explicitly requested.
+- A wrong, missing, expired or revoked key returns an MCP error (-32001 Unauthorized).
+- The local token and stdio mode stop while the vault is locked, with a structured error asking to unlock the app. API keys do the same if you turned off their use while locked.
+- Passwords are returned or exported only when `includeSensitive: true` is requested, the user has the standard role, and the key is allowed to read passwords. Every such read is written to the audit log.
 
 ---
 
@@ -491,6 +501,8 @@ Enforced in the main process on every IPC call, not only in the interface.
 
 Shipped in 1.2.0:
 
+- **Full database encryption — live.** Existing vaults are converted automatically the first time they are opened.
+- **Safer agent access — live.** Per-key limits, blocked website requests, and new ID card and document tools.
 - **Scan ID — live.** Face and fields from passports, licences and ID cards, matched to dossiers and searchable.
 - **Media viewer — live.** Images and documents link to similar photos, face search and ID reading.
 - **Recovery backup — live.** Passphrase-protected file that restores the vault on another computer.
@@ -502,7 +514,7 @@ Shipped in 1.1.x:
 - **Model upgrades — live.** Wider deterministic NLP vocabulary, user-editable aliases (Settings → Database), and local TF-IDF embeddings for semantic search.
 - **Export destinations — live.** Folder presets (Vault, Documents, Desktop, Downloads, ask-each-time) for exports and backups.
 
-Still planned: GPU-accelerated face engines, PDF text extraction for native PDFs, and an encrypted profile-sharing protocol.
+Still planned: PDF text extraction for native PDFs, and an encrypted profile-sharing protocol.
 
 ---
 

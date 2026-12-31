@@ -398,6 +398,8 @@ export interface AppSettings {
   exportSensitiveDefault: boolean
   backupRetention: number
   mcpEnabled: boolean
+  /** API keys keep working while the vault is locked. */
+  mcpKeysWhileLocked: boolean
   mcpPort: number
   exportFolderPreset: FolderPreset
   backupFolderPreset: FolderPreset
@@ -659,7 +661,20 @@ export interface BackupEntry {
   status: string
 }
 
+export interface ApiKeyOptions {
+  label?: string
+  /** 'read' keys cannot change anything. */
+  scope?: 'read' | 'write'
+  /** Lets the key read stored passwords and recovery information. */
+  allowSecrets?: boolean
+  /** Days until the key stops working; empty means it does not expire. */
+  expiresInDays?: number | null
+}
+
 export interface ApiKeyListItem {
+  scope: 'read' | 'write'
+  allowSecrets: boolean
+  expiresAt: string | null
   id: string
   label: string
   hint: string

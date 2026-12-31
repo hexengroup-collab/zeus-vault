@@ -172,6 +172,7 @@ export class AuthService {
     this.current = session
     this.lastTouch = nowMs
     this.lockState.locked = false
+    this.setVaultLockedPersisted(false)
     this.db.run('UPDATE users SET last_login = ?, last_activity = ? WHERE id = ?', [session.createdAt, session.createdAt, userId])
     this.secrets.set('session', JSON.stringify({ token, userId, sessionRef: session.sessionRef }))
     this.audit.record(

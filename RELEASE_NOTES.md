@@ -12,6 +12,22 @@
 - **Finds who it belongs to** by document number, name, date of birth and face, and shows the reasons. You review every field first. Updating a match fills in blanks by itself; a value that differs from the record is only replaced if you tick it, and the old value stays in the field history.
 - **Everything is searchable**: document numbers (with or without spaces), addresses, dates, company and custom fields now work in Global Search. Encrypted fields are never indexed.
 
+### Full database encryption
+
+- **The whole vault file is now encrypted** with AES-256: names, addresses, ID numbers, photos, scans, document text and the search index. Before, only passwords and similar secrets were encrypted inside it.
+- **Existing vaults are converted automatically** the first time you open them. The encrypted copy is checked before it replaces the old file. This needs free disk space about the size of your vault.
+- **"Plain Copy" backups are gone.** New backups are always encrypted. Old plain copies can still be restored. They stay readable by anyone who has the file, so delete them when you no longer need them.
+- Not covered: exported CSV, Excel, JSON and PDF files are readable by design, and programs running under your own Windows account may still reach an open vault.
+
+### Agent access (MCP)
+
+- **Limits per API key**: read only or read and write, password access (off by default) and an expiry date. Existing keys keep the access they had.
+- **New setting** to stop API keys while the vault is locked. By default they keep working.
+- **Websites cannot reach the server**, very large requests are refused, and refused logins and password reads are recorded in the audit log.
+- **New tools**: scan and save ID cards, search and read documents, search by meaning. 29 tools in total.
+- **`--mcp-serve` works now.** Before, it stopped right after starting.
+- **Only administrators** can see the local token, and restoring a backup revokes all API keys.
+
 ### Getting around
 
 - Images and documents open in a **viewer** with next/previous, the text found in the document, and one-click **Find similar**, **Find these faces** and **Read as ID**.
@@ -28,6 +44,8 @@
 
 ### Security
 
+- **Read-only users can no longer export data**, as the documentation already said.
+- **Signing in clears an earlier lock**, so the vault no longer comes back locked after a restart.
 - **Electron 45.8.3** with current Chromium and Node.js fixes.
 - **All known dependency advisories resolved**: `cross-spawn`, `tar`, `unzipper`, `minimatch`, `js-yaml`, `hono`, `semver`. `npm audit` reports 0 vulnerabilities.
 - **Generated passwords** no longer use a slightly biased random pick in the core generator.

@@ -3,10 +3,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AppContext } from './services/context'
 import { AppError } from './lib/errors'
+import { databaseKey } from './services/vault'
 import { waitForKeychain } from './lib/keychain'
 import { passwordStrength, verifyPassword } from './lib/crypto'
 import { APP_VERSION } from '../shared/constants'
 import type {
+  ApiKeyOptions,
   ApiResult,
   IdApplyInput,
   AppInfo,
@@ -74,7 +76,7 @@ export function registerIpc(ctx: AppContext): void {
       dbPath: ctx.paths.dbPath,
       storageReady: true,
       osKeychain: ctx.encryptionAvailable(),
-      encryptionActive: true,
+      encryptionActive: ctx.vault!.databaseEncrypted,
       integrityOk: true,
       fingerprints: v.fingerprints,
       encryptedFields,
@@ -401,14 +403,14 @@ export function registerIpc(ctx: AppContext): void {
     ctx.transfer!.executeImport(payload.filePath, payload.mapping, actorOf()),
   )
 
-  handle('export:profiles', 'unlock', (payload: { ids?: string[]; filters?: ProfileFilters; format: 'csv' | 'json' | 'xlsx' | 'pdf'; includeSensitive: boolean; targetPath?: string }) => {
+  handle('export:profiles', 'standard', (payload: { ids?: string[]; filters?: ProfileFilters; format: 'csv' | 'json' | 'xlsx' | 'pdf'; includeSensitive: boolean; targetPath?: string }) => {
     const categories = new Map(ctx.categories!.list().map((c) => [c.id, c.name]))
     return ctx.transfer!.exportProfiles(
       { ids: payload.ids, filters: payload.filters, format: payload.format ?? 'csv', includeSensitive: !!payload.includeSensitive, categoryNames: categories, targetPath: payload.targetPath || undefined },
       actorOf(),
     )
   })
-  handle('export:dossier', 'unlock', (payload: { id: string; includeSensitive: boolean; targetPath?: string }) =>
+  handle('export:dossier', 'standard', (payload: { id: string; includeSensitive: boolean; targetPath?: string }) =>
     ctx.transfer!.exportDossierPdf(payload.id, !!payload.includeSensitive, actorOf(), payload.targetPath || undefined),
   )
   handle('export:showItem', 'unlock', (filePath: string) => {
@@ -416,7 +418,7 @@ export function registerIpc(ctx: AppContext): void {
     return { ok: true }
   })
 
-  handle('export:pickSave', 'unlock', async (payload: { format: string; defaultName?: string }) => {
+  handle('export:pickSave', 'standard', async (payload: { format: string; defaultName?: string }) => {
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const ext = ['csv', 'json', 'xlsx', 'pdf'].includes(payload.format) ? payload.format : 'csv'
     const raw = (payload.defaultName || `zeus-vault-export.${ext}`).replace(/^[^a-zA-Z0-9._-]+/, 'zeus-vault-export.')
@@ -442,13 +444,13 @@ export function registerIpc(ctx: AppContext): void {
   )
   handle('b2b:delete', 'standard', (id: string) => ctx.b2b!.remove(id, actorOf()))
   handle('b2b:industries', 'unlock', () => ctx.b2b!.industries())
-  handle('b2b:exportCsv', 'unlock', (payload: import('../shared/types').B2bListQuery & { targetPath?: string } = {}) =>
+  handle('b2b:exportCsv', 'standard', (payload: import('../shared/types').B2bListQuery & { targetPath?: string } = {}) =>
     ctx.b2b!.exportCsv(payload, actorOf(), payload.targetPath || undefined),
   )
 
   // ---------------- backup & security ----------------
-  handle('backup:create', 'admin', (payload: { mode: 'encrypted' | 'plain'; label?: string }) =>
-    ctx.backup!.create(payload.mode === 'plain' ? 'plain' : 'encrypted', payload.label, actorOf()),
+  handle('backup:create', 'admin', (payload: { label?: string }) =>
+    ctx.backup!.create(payload?.label, actorOf()),
   )
   handle('backup:list', 'unlock', () => ctx.backup!.list())
   handle('backup:delete', 'admin', (id: string) => ctx.backup!.delete(id, actorOf()))
@@ -470,7 +472,7 @@ export function registerIpc(ctx: AppContext): void {
   }
   handle('backup:restore', 'admin', async (id: string) => {
     requireAdmin()
-    return swapVault(() => ctx.backup!.restore(id, (payload) => ctx.vault!.decryptSnapshot(payload), ctx.vault!.fingerprints.field, actorOf()))
+    return swapVault(() => ctx.backup!.restore(id, (payload) => ctx.vault!.decryptSnapshot(payload), ctx.vault!.fingerprints.field, databaseKey(ctx.vault!.masterKey), actorOf()))
   })
   handle('backup:exportPortable', 'admin', async (passphrase: string) => {
     const phrase = String(passphrase ?? '')
@@ -517,7 +519,7 @@ export function registerIpc(ctx: AppContext): void {
     const chain = ctx.audit!.verifyChain()
     const backups = ctx.backup!.list()
     return {
-      encryptionActive: true,
+      encryptionActive: ctx.vault!.databaseEncrypted,
       fieldFingerprint: ctx.vault!.fingerprints.field,
       dbFingerprint: ctx.vault!.fingerprints.db,
       protection: ctx.vault!.protection,
@@ -552,7 +554,7 @@ export function registerIpc(ctx: AppContext): void {
   handle('system:appInfo', 'unlock', () => buildAppInfo())
 
   // ---------------- MCP layer ----------------
-  handle('apikeys:generate', 'unlock', (label?: string) => ctx.apikeys!.generate(typeof label === 'string' ? label : null, actorOf()))
+  handle('apikeys:generate', 'unlock', (options?: ApiKeyOptions) => ctx.apikeys!.generate(options && typeof options === 'object' ? options : {}, actorOf()))
   handle('apikeys:list', 'unlock', () => {
     const user = ctx.auth!.requireUser()
     return ctx.apikeys!.list(user.id, user.role === 'admin')
@@ -563,12 +565,14 @@ export function registerIpc(ctx: AppContext): void {
     const layer = ctx.mcp
     if (!layer) throw new AppError('UNAVAILABLE', 'MCP layer is not bound yet.')
     const s = ctx.settings!.get()
+    // The local token acts as whoever is signed in, so only administrators may see it.
+    const token = ctx.auth!.requireUser().role === 'admin' ? layer.token() : null
     return {
       ...layer.status(),
       port: s.mcpPort,
-      token: layer.token(),
+      token,
       url: `http://127.0.0.1:${s.mcpPort}/mcp`,
-      header: `Authorization: Bearer ${layer.token() ?? ''}`,
+      header: `Authorization: Bearer ${token ?? ''}`,
     }
   })
   handle('mcp:regenerateToken', 'admin', () => ({ token: ctx.mcp!.regenerateToken() }))

@@ -1,4 +1,5 @@
-import { DatabaseSync } from 'node:sqlite'
+import type { Database } from 'better-sqlite3-multiple-ciphers'
+import { openDatabase } from './encryption'
 
 export type Row = Record<string, unknown>
 export type Param = string | number | bigint | null | Uint8Array
@@ -18,13 +19,13 @@ function isConstraintError(e: unknown): boolean {
 }
 
 export class Db {
-  readonly raw: DatabaseSync
+  readonly raw: Database
   readonly path: string
   private txDepth = 0
 
-  constructor(path: string) {
+  constructor(path: string, readonly key: Buffer | null = null) {
     this.path = path
-    this.raw = new DatabaseSync(path)
+    this.raw = openDatabase(path, key)
     this.raw.exec('PRAGMA foreign_keys = ON')
     this.raw.exec('PRAGMA busy_timeout = 5000')
     this.pragma('journal_mode', path === ':memory:' ? 'MEMORY' : 'WAL')
@@ -88,6 +89,13 @@ export class Db {
       }
       throw e
     }
+  }
+
+  /** Runs queue work that nobody waits for. It may be cut short when the vault closes and resumes at the next start. */
+  background(work: Promise<void>): void {
+    work.catch((e) => {
+      if (this.raw.open) console.error('[db] background work failed', e)
+    })
   }
 
   close(): void {

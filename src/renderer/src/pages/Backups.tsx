@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Database, Download, FileArchive, History, RotateCcw, Trash2, ShieldCheck } from 'lucide-react'
+import { Database, FileArchive, History, RotateCcw, Trash2, ShieldCheck } from 'lucide-react'
 import { call, zeus } from '@/lib/api'
 import { useAsync } from '@/lib/useAsync'
 import { useSession } from '@/stores/session'
@@ -16,7 +16,7 @@ export function Backups() {
   const { data: backups, loading, reload } = useAsync(() => call(zeus.backup.list()), [])
   const { data: settings, reload: reloadSettings } = useAsync(() => call(zeus.settings.get()), [])
   const [label, setLabel] = useState('')
-  const [busy, setBusy] = useState<'encrypted' | 'plain' | null>(null)
+  const [busy, setBusy] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<BackupEntry | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<BackupEntry | null>(null)
 
@@ -46,18 +46,18 @@ export function Backups() {
     }
   }
 
-  const create = async (mode: 'encrypted' | 'plain') => {
+  const create = async () => {
     if (busy) return
-    setBusy(mode)
+    setBusy(true)
     try {
-      const entry = await call(zeus.backup.create({ mode, label: label.trim() || undefined }))
+      const entry = await call(zeus.backup.create({ label: label.trim() || undefined }))
       setLabel('')
       toastOk('Backup sealed', `${bytes(entry.size)} · ${entry.mode}`)
       reload()
     } catch (e) {
       toastError('Backup failed', e instanceof Error ? e.message : undefined)
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }
 
@@ -93,11 +93,8 @@ export function Backups() {
       {isAdmin && (
         <div className="vault-panel mt-5 flex flex-wrap items-center gap-3 p-4">
           <input className="vault-input h-10 min-w-52 flex-1 px-3" placeholder="Backup label (optional)…" value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Backup label" />
-          <button className="vault-btn vault-btn-primary" onClick={() => void create('encrypted')} disabled={!!busy}>
-            <ShieldCheck size={12} /> {busy === 'encrypted' ? 'Sealing…' : 'Encrypted Backup'}
-          </button>
-          <button className="vault-btn" onClick={() => void create('plain')} disabled={!!busy} title="Unencrypted SQLite copy - handle with care">
-            <Download size={12} /> {busy === 'plain' ? 'Copying…' : 'Plain Copy'}
+          <button className="vault-btn vault-btn-primary" onClick={() => void create()} disabled={busy}>
+            <ShieldCheck size={12} /> {busy ? 'Sealing…' : 'Encrypted Backup'}
           </button>
         </div>
       )}
@@ -139,7 +136,7 @@ export function Backups() {
                     </div>
                   </div>
                 </td>
-                <td className="px-3 py-2.5"><span className={`chip ${b.mode === 'encrypted' ? '!border-vault-green/40 !text-vault-green' : '!border-vault-amber/40 !text-vault-amber'}`}>{b.mode}</span></td>
+                <td className="px-3 py-2.5"><span className={`chip ${b.mode === 'encrypted' ? '!border-vault-green/40 !text-vault-green' : '!border-vault-amber/40 !text-vault-amber'}`}>{b.mode === 'encrypted' ? 'encrypted' : 'not encrypted'}</span></td>
                 <td className="px-3 py-2.5 font-mono text-[9.5px] text-vault-text2">{bytes(b.size)}</td>
                 <td className="px-3 py-2.5"><div className="font-mono text-[8.5px] text-vault-text2">{formatTimestamp(b.createdAt)}</div><div className="font-mono text-[7.5px] text-vault-muted">{relativeTime(b.createdAt)}</div></td>
                 <td className="px-3 py-2.5 font-mono text-[8.5px] text-vault-text2">{b.createdBy}</td>

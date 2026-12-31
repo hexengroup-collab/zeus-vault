@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Db } from '../db/sqlite'
 import { AppError, assertFound } from '../lib/errors'
 import { presetDir, ensureWritableDir } from '../lib/vision'
-import { removeSidecars, verifySnapshot } from './restore'
+import { prepareSnapshot, removeSidecars } from './restore'
 import type { AuditService, Actor } from './audit'
 import type { SettingsService } from './settings'
 import type { BackupEntry } from '../../shared/types'
@@ -17,30 +17,22 @@ export class BackupService {
     private createSnapshot: () => Buffer,
   ) {}
 
-  create(mode: 'encrypted' | 'plain', label: string | undefined, actor: Actor): BackupEntry {
+  create(label: string | undefined, actor: Actor): BackupEntry {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-    const safeLabel = (label ?? (mode === 'encrypted' ? 'Encrypted backup' : 'Plain backup')).trim().slice(0, 80) || 'Backup'
+    const safeLabel = (label ?? 'Encrypted backup').trim().slice(0, 80) || 'Backup'
     const id = crypto.randomUUID()
     const s = this.settings.get()
     const dir = s.backupFolderPreset && s.backupFolderPreset !== 'vault' && s.backupFolderPreset !== 'custom' ? ensureWritableDir(presetDir(s.backupFolderPreset, this.backupsDir, this.backupsDir, 'backups')) : this.backupsDir
-    let filePath: string
-    if (mode === 'encrypted') {
-      filePath = path.join(dir, `zeus-vault-${stamp}.zvbak`)
-      fs.writeFileSync(filePath, this.createSnapshot())
-    } else {
-      filePath = path.join(dir, `zeus-vault-${stamp}.db`)
-      const tmp = `${filePath}.tmp`
-      this.db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`)
-      fs.renameSync(tmp, filePath)
-    }
+    const filePath = path.join(dir, `zeus-vault-${stamp}.zvbak`)
+    fs.writeFileSync(filePath, this.createSnapshot(), { mode: 0o600 })
     const size = fs.statSync(filePath).size
     const now = new Date().toISOString()
     this.db.run('INSERT INTO database_backups(id, label, mode, path, size, fingerprint, created_by, created_at, status) VALUES (?,?,?,?,?,?,?,?,?)', [
-      id, safeLabel, mode, filePath, size, null, actor.username, now, 'complete',
+      id, safeLabel, 'encrypted', filePath, size, null, actor.username, now, 'complete',
     ])
     this.prune(actor)
-    this.audit.record(actor, { eventType: 'BACKUP_CREATED', targetType: 'system', detail: `${mode === 'encrypted' ? 'Encrypted' : 'Plain'} backup created: ${path.basename(filePath)}` })
-    return { id, label: safeLabel, mode, path: filePath, size, createdAt: now, createdBy: actor.username, status: 'complete' }
+    this.audit.record(actor, { eventType: 'BACKUP_CREATED', targetType: 'system', detail: `Encrypted backup created: ${path.basename(filePath)}` })
+    return { id, label: safeLabel, mode: 'encrypted', path: filePath, size, createdAt: now, createdBy: actor.username, status: 'complete' }
   }
 
   /** Writes a passphrase-protected backup to a location the user picked. It is not listed or pruned. */
@@ -105,7 +97,7 @@ export class BackupService {
    * application afterwards, also on RESTORE_ROLLED_BACK. The current database is kept as a
    * safety copy next to the original.
    */
-  restore(id: string, decrypt: (payload: Buffer) => Buffer, fingerprint: number, actor: Actor): void {
+  restore(id: string, decrypt: (payload: Buffer) => Buffer, fingerprint: number, key: Buffer, actor: Actor): void {
     const row = assertFound(this.db.get<{ id: string; path: string; mode: string; label: string }>('SELECT id, path, mode, label FROM database_backups WHERE id = ?', [id]), 'Backup')
     if (!fs.existsSync(row.path)) throw new AppError('NOT_FOUND', 'Backup file is missing on disk.')
     const dbPath = this.db.path
@@ -124,7 +116,7 @@ export class BackupService {
       } else {
         fs.copyFileSync(row.path, staged)
       }
-      verifySnapshot(staged, fingerprint)
+      prepareSnapshot(staged, fingerprint, key)
       this.audit.record(actor, { eventType: 'BACKUP_RESTORED', targetType: 'system', detail: `Restore initiated from: ${row.label}` })
       // VACUUM INTO includes changes still in the write-ahead log; a file copy would not.
       this.db.exec(`VACUUM INTO '${safety.replace(/'/g, "''")}'`)

@@ -165,7 +165,7 @@ export interface ZeusApi {
     showItem: (filePath: string) => Promise<ApiResult<{ ok: boolean }>>
   }
   backup: {
-    create: (payload: { mode: 'encrypted' | 'plain'; label?: string }) => Promise<ApiResult<BackupEntry>>
+    create: (payload: { label?: string }) => Promise<ApiResult<BackupEntry>>
     list: () => Promise<ApiResult<BackupEntry[]>>
     delete: (id: string) => Promise<ApiResult<void>>
     restore: (id: string) => Promise<ApiResult<{ ok: boolean; relaunch: boolean }>>
@@ -200,7 +200,7 @@ export interface ZeusApi {
     setEnabled: (enabled: boolean) => Promise<ApiResult<AppSettings>>
   }
   apikeys: {
-    generate: (label?: string) => Promise<ApiResult<import('./types').GeneratedApiKey>>
+    generate: (options?: import('./types').ApiKeyOptions) => Promise<ApiResult<import('./types').GeneratedApiKey>>
     list: () => Promise<ApiResult<import('./types').ApiKeyListItem[]>>
     revoke: (id: string) => Promise<ApiResult<void>>
   }

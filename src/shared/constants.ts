@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   exportSensitiveDefault: false,
   backupRetention: 10,
   mcpEnabled: false,
+  mcpKeysWhileLocked: true,
   mcpPort: 7421,
   exportFolderPreset: 'vault',
   backupFolderPreset: 'vault',
@@ -156,6 +157,8 @@ export const EVENT_LABELS: Record<string, string> = {
   B2B_EXPORTED: 'B2B Contacts Exported',
   APIKEY_CREATED: 'API Key Created',
   APIKEY_REVOKED: 'API Key Revoked',
+  MCP_AUTH_FAILED: 'MCP Access Refused',
+  MCP_SECRET_READ: 'Password Read Over MCP',
 }
 
 export const EVENT_CATEGORIES: Record<string, 'PROFILE' | 'IDENTITY' | 'SYSTEM'> = {

@@ -607,6 +607,18 @@ export const MIGRATIONS: Migration[] = [
       db.exec(`UPDATE photo_tokens SET status='queued' WHERE status='done' AND (image_id IS NOT NULL OR kind='avatar')`)
     },
   },
+  {
+    version: 12,
+    name: 'api-key-limits',
+    up: (db) => {
+      // Keys that already exist keep everything they could do before.
+      db.exec(`
+        ALTER TABLE api_keys ADD COLUMN scope TEXT NOT NULL DEFAULT 'write';
+        ALTER TABLE api_keys ADD COLUMN allow_secrets INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE api_keys ADD COLUMN expires_at TEXT;
+      `)
+    },
+  },
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version

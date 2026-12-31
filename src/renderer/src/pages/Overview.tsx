@@ -221,6 +221,9 @@ function ApiKeysPanel() {
   const [open, setOpen] = useState(false)
   const [mcp, setMcp] = useState<{ enabled: boolean; running: boolean; port: number; url: string } | null>(null)
   const [label, setLabel] = useState('')
+  const [scope, setScope] = useState<'read' | 'write'>('write')
+  const [secrets, setSecrets] = useState(false)
+  const [expiry, setExpiry] = useState('')
   const [freshKey, setFreshKey] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -246,9 +249,10 @@ function ApiKeysPanel() {
     if (busy) return
     setBusy(true)
     try {
-      const generated = await call(zeus.apikeys.generate(label.trim() || undefined))
+      const generated = await call(zeus.apikeys.generate({ label: label.trim() || undefined, scope, allowSecrets: secrets, expiresInDays: expiry ? Number(expiry) : null }))
       setFreshKey(generated.key)
       setLabel('')
+      setSecrets(false)
       toastOk('API key created', generated.key.slice(0, 12) + '...')
       await load()
     } catch (e) {
@@ -290,10 +294,26 @@ function ApiKeysPanel() {
           </div>
           <input
             className="vault-input h-8 w-full px-2 font-mono text-[10px]"
-            placeholder="Key label (e.g. claude-code-local)"
+            placeholder="Key label (e.g. office-assistant)"
+            aria-label="Key label"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
+          <div className="grid grid-cols-2 gap-2">
+            <select className="vault-input h-8 px-2 text-[10px]" aria-label="Key access" value={scope} onChange={(e) => setScope(e.target.value as 'read' | 'write')}>
+              <option value="write">Read and write</option>
+              <option value="read">Read only</option>
+            </select>
+            <select className="vault-input h-8 px-2 text-[10px]" aria-label="Key expiry" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
+              <option value="">Never expires</option>
+              <option value="30">30 days</option>
+              <option value="90">90 days</option>
+              <option value="365">1 year</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2 text-[10px] text-vault-text2">
+            <input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} /> May read stored passwords
+          </label>
           <button className="vault-btn vault-btn-primary w-full justify-center" onClick={() => void generate()} disabled={busy}>
             <Plus size={12} /> {busy ? 'Creating...' : 'Generate API Key'}
           </button>
@@ -312,6 +332,7 @@ function ApiKeysPanel() {
                 <div className="min-w-0">
                   <div className="truncate text-[10.5px] font-medium text-vault-text">{k.label || 'Unnamed key'}</div>
                   <div className="font-mono text-[8px] text-vault-muted">zv_...{k.hint} · {k.ownerUsername} · {formatTimestamp(k.createdAt, 'military')}</div>
+                  <div className="font-mono text-[8px] text-vault-text2">{k.scope === 'read' ? 'Read only' : 'Read and write'}{k.allowSecrets ? ' · passwords' : ''}{k.expiresAt ? (Date.parse(k.expiresAt) > Date.now() ? ` · until ${k.expiresAt.slice(0, 10)}` : ' · expired') : ''}</div>
                   <div className="font-mono text-[7.5px] text-vault-muted">last used {k.lastUsedAt ? relativeTime(k.lastUsedAt) : 'never'}</div>
                 </div>
                 <button className="shrink-0 p-1 text-vault-muted hover:text-vault-red" onClick={() => void revoke(k.id)} aria-label="Revoke key">

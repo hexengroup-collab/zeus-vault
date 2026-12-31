@@ -27,6 +27,7 @@ const BOOLEAN: (keyof AppSettings)[] = [
   'watermarkDemos',
   'exportSensitiveDefault',
   'mcpEnabled',
+  'mcpKeysWhileLocked',
 ]
 const ENUMS: Partial<Record<keyof AppSettings, string[]>> = {
   theme: ['dark', 'graphite', 'light'],

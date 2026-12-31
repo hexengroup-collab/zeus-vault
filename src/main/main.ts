@@ -7,17 +7,19 @@ import { broadcastLocked } from './ipc'
 
 const MCP_SERVE = process.argv.includes('--mcp-serve')
 if (MCP_SERVE) {
-  void import('./mcp/stdio')
-    .then(async ({ runMcpStdio }) => {
+  app.disableHardwareAcceleration()
+  // The key that opens the vault is only available once Electron is ready.
+  void Promise.all([import('./mcp/stdio'), app.whenReady()])
+    .then(async ([{ runMcpStdio }]) => {
       const rootDir = app.getPath('userData')
       fs.mkdirSync(rootDir, { recursive: true })
-      const ctx = new AppContext(rootDir)
-      try { ctx.open() } catch { /* tools will report locked state */ }
+      // The app itself works through the scan queues.
+      const ctx = new AppContext(rootDir, false)
       await runMcpStdio(ctx)
       app.exit(0)
     })
     .catch((e) => {
-      process.stderr.write(`[zeus-vault-mcp] fatal: ${e instanceof Error ? e.stack ?? e.message : String(e)}\n`)
+      process.stderr.write(`[zeus-vault-mcp] fatal: ${e instanceof Error ? e.message : String(e)}\n`)
       app.exit(1)
     })
 } else {

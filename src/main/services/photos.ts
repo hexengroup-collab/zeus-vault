@@ -82,7 +82,7 @@ export class PhotosService {
   resume(): void {
     if (this.running) return
     this.db.run(`UPDATE photo_tokens SET status='queued' WHERE status='processing'`)
-    void this.kick()
+    this.db.background(this.kick())
   }
 
   enqueue(profileId: string, imageId: string | null, kind: 'avatar' | 'gallery' | 'attachment'): void {
@@ -96,7 +96,7 @@ export class PhotosService {
        ON CONFLICT(profile_id, image_id, kind) DO UPDATE SET status='queued', error=NULL, updated_at=excluded.updated_at`,
       [crypto.randomUUID(), profileId, imageId, kind, now, now],
     )
-    void this.kick()
+    this.db.background(this.kick())
   }
 
   removeToken(profileId: string, imageId: string | null, kind: 'avatar' | 'gallery' | 'attachment'): void {
@@ -136,7 +136,7 @@ export class PhotosService {
       upsert(a.profile_id, a.id, 'attachment')
       n++
     }
-    void this.kick()
+    this.db.background(this.kick())
     return { queued: n }
   }
 

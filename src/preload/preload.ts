@@ -158,7 +158,7 @@ const api: ZeusApi = {
     setEnabled: (enabled) => ipcRenderer.invoke('mcp:setEnabled', enabled),
   },
   apikeys: {
-    generate: (label) => ipcRenderer.invoke('apikeys:generate', label),
+    generate: (options) => ipcRenderer.invoke('apikeys:generate', options),
     list: () => ipcRenderer.invoke('apikeys:list'),
     revoke: (id) => ipcRenderer.invoke('apikeys:revoke', id),
   },

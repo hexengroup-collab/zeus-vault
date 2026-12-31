@@ -2,11 +2,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import type { Database } from 'better-sqlite3-multiple-ciphers'
 import { AppError } from '../lib/errors'
 import { deriveSubkey, fingerprintHex, openPortable } from '../lib/crypto'
 import { osReference, wrapMaster } from './keyring'
-import { Vault, type VaultPaths } from './vault'
+import { encryptInPlace, isPlainDatabase, openDatabase } from '../db/encryption'
+import { databaseKey, Vault, type VaultPaths } from './vault'
 import { SCHEMA_VERSION } from '../db/schema'
 
 const REQUIRED_TABLES = ['schema_migrations', 'application_settings', 'users', 'profiles', 'audit_logs']
@@ -17,10 +18,10 @@ export function removeSidecars(dbPath: string): void {
 }
 
 /** Refuses any file that could not be opened as this vault after the swap. */
-export function verifySnapshot(file: string, fingerprint: number): void {
-  let db: DatabaseSync | null = null
+export function verifySnapshot(file: string, fingerprint: number, key: Buffer): void {
+  let db: Database | null = null
   try {
-    db = new DatabaseSync(file, { readOnly: true })
+    db = openDatabase(file, isPlainDatabase(file) ? null : key, { readonly: true })
     const first = (sql: string): unknown => Object.values((db!.prepare(sql).get() as Record<string, unknown> | undefined) ?? {})[0]
     if (first('PRAGMA quick_check') !== 'ok') throw new AppError('VALIDATION', 'The backup is damaged and was not restored.')
     const tables = new Set((db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all() as { name: string }[]).map((t) => t.name))
@@ -36,6 +37,23 @@ export function verifySnapshot(file: string, fingerprint: number): void {
     throw new AppError('VALIDATION', 'The backup is damaged and was not restored.')
   } finally {
     db?.close()
+    removeSidecars(file)
+  }
+}
+
+/** Verifies a staged backup and encrypts it when it comes from an older, unencrypted format. */
+export function prepareSnapshot(file: string, fingerprint: number, key: Buffer): void {
+  verifySnapshot(file, fingerprint, key)
+  if (isPlainDatabase(file)) encryptInPlace(file, key)
+  // Agent access is not brought back: the backup may hold keys that were revoked since.
+  const db = openDatabase(file, key)
+  try {
+    if (db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='api_keys'`).get()) {
+      db.prepare('UPDATE api_keys SET revoked_at = ? WHERE revoked_at IS NULL').run(new Date().toISOString())
+    }
+    db.prepare(`DELETE FROM application_settings WHERE key = 'mcp.token'`).run()
+  } finally {
+    db.close()
     removeSidecars(file)
   }
 }
@@ -71,7 +89,7 @@ export function restorePortable(target: PortableTarget, sealed: Buffer, passphra
   const live = [paths.dbPath, `${paths.dbPath}-wal`, paths.keyFilePath, wrapPath]
   try {
     fs.writeFileSync(staged, payload.subarray(32), { mode: 0o600 })
-    verifySnapshot(staged, fingerprint)
+    prepareSnapshot(staged, fingerprint, databaseKey(master))
   } catch (e) {
     fs.rmSync(staged, { force: true })
     throw e
