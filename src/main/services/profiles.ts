@@ -1,3 +1,4 @@
+import { copyPhotoTokens } from './photos'
 import type { Db, Param } from '../db/sqlite'
 import type {
   CustomField,
@@ -1033,33 +1034,7 @@ export class ProfilesService {
     }
     const copy = this.create(input, actor)
     // Carry face/photo intelligence to the duplicate automatically.
-    const srcTokens = this.db.all<Record<string, unknown>>('SELECT * FROM photo_tokens WHERE profile_id = ?', [id])
-    const now = new Date().toISOString()
-    for (const r of srcTokens) {
-      this.db.run(
-        `INSERT INTO photo_tokens(id, profile_id, image_id, kind, phash, ahash, face_detected, face_phash, face_box, face_geom, face_desc, histogram, status, attempts, error, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [
-          crypto.randomUUID(),
-          copy.id,
-          String(r.image_id ?? '') || null,
-          String(r.kind ?? 'gallery'),
-          (r.phash as string) ?? null,
-          (r.ahash as string) ?? null,
-          Number(r.face_detected ?? 0),
-          (r.face_phash as string) ?? null,
-          (r.face_box as string) ?? null,
-          (r.face_geom as string) ?? null,
-          (r.face_desc as string) ?? null,
-          (r.histogram as string) ?? null,
-          String(r.status ?? 'done'),
-          Number(r.attempts ?? 0),
-          (r.error as string) ?? null,
-          now,
-          now,
-        ],
-      )
-    }
+    copyPhotoTokens(this.db, id, copy.id)
     this.audit.record(actor, {
       eventType: 'PROFILE_DUPLICATED',
       targetType: 'profile',

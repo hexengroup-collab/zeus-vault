@@ -5,7 +5,7 @@
 // batch tokenization never stresses the PC.
 import crypto from 'node:crypto'
 import type { Db } from '../db/sqlite'
-import { tokenizeImage, scoreToken, scoreFaceToken, descriptorDistance, cosineSim, DESCRIPTOR_TOLERANCE, DESCRIPTOR_MARGIN, PROFILE_DISTANCE_LIMIT, GEOMETRY_CORROBORATION, PARTIAL_DISTANCE_LIMIT, PARTIAL_MARGIN, type PhotoToken, type PhotoMatch } from '../lib/vision'
+import { tokenizeImage, scoreToken, scoreFaceToken, descriptorDistance, cosineSim, DESCRIPTOR_TOLERANCE, DESCRIPTOR_MARGIN, IMAGE_MATCH_MIN, PROFILE_DISTANCE_LIMIT, GEOMETRY_CORROBORATION, PARTIAL_DISTANCE_LIMIT, PARTIAL_MARGIN, type PhotoToken, type PhotoMatch } from '../lib/vision'
 import { AppError } from '../lib/errors'
 import type { Actor } from './audit'
 
@@ -36,6 +36,21 @@ interface TokenRow {
   attempts: number
 }
 
+/**
+ * Copies finished photo tokens to another profile. The copies are standalone
+ * references: they do not point at the source profile's images, so re-scanning
+ * or changing the new profile's own photos leaves them intact.
+ */
+export function copyPhotoTokens(db: Db, fromProfileId: string, toProfileId: string): number {
+  const now = new Date().toISOString()
+  return db.run(
+    `INSERT INTO photo_tokens(id, profile_id, image_id, kind, phash, ahash, face_detected, face_phash, face_box, face_geom, face_desc, histogram, status, attempts, created_at, updated_at)
+     SELECT lower(hex(randomblob(16))), ?, NULL, 'gallery', phash, ahash, face_detected, face_phash, face_box, face_geom, face_desc, histogram, 'done', attempts, ?, ?
+     FROM photo_tokens WHERE profile_id = ? AND status = 'done' AND phash IS NOT NULL`,
+    [toProfileId, now, now, fromProfileId],
+  ).changes
+}
+
 export class PhotosService {
   private running = false
   private currentName: string | null = null
@@ -63,7 +78,17 @@ export class PhotosService {
     }
   }
 
+  /** Resumes work interrupted by a shutdown and drains anything still queued. */
+  resume(): void {
+    if (this.running) return
+    this.db.run(`UPDATE photo_tokens SET status='queued' WHERE status='processing'`)
+    void this.kick()
+  }
+
   enqueue(profileId: string, imageId: string | null, kind: 'avatar' | 'gallery' | 'attachment'): void {
+    // NULL image ids never collide in the unique index, so a replaced avatar
+    // would otherwise leave the previous photo's token (and face) behind.
+    if (imageId === null) this.removeToken(profileId, null, kind)
     const now = new Date().toISOString()
     this.db.run(
       `INSERT OR REPLACE INTO photo_tokens(id, profile_id, image_id, kind, status, created_at, updated_at)
@@ -86,7 +111,8 @@ export class PhotosService {
     const attachments = this.db.all<{ id: string; profile_id: string }>(`SELECT id, profile_id FROM attachments WHERE mime LIKE 'image/%'`)
     const done = new Set(this.db.all<{ profile_id: string; image_id: string | null; kind: string }>(`SELECT profile_id, image_id, kind FROM photo_tokens WHERE status='done'`).map((r) => `${r.profile_id}|${r.image_id ?? ''}|${r.kind}`))
     const now = new Date().toISOString()
-    const upsert = (profileId: string, imageId: string | null, kind: string) => {
+    const upsert = (profileId: string, imageId: string | null, kind: 'avatar' | 'gallery' | 'attachment') => {
+      if (imageId === null) this.removeToken(profileId, null, kind)
       this.db.run(
         `INSERT OR REPLACE INTO photo_tokens(id, profile_id, image_id, kind, status, created_at, updated_at)
          VALUES (?,?,?,?, 'queued', ?, ?)
@@ -140,7 +166,7 @@ export class PhotosService {
           if (!dataUrl) throw new Error('Image no longer exists')
           const token = await tokenizeImage(dataUrl)
           this.db.run(
-            `UPDATE photo_tokens SET phash=?, ahash=?, face_detected=?, face_phash=?, face_box=?, histogram=?, status='done', error=NULL, attempts=attempts+1, updated_at=? WHERE id=?`,
+            `UPDATE photo_tokens SET phash=?, ahash=?, face_detected=MAX(?, face_desc IS NOT NULL), face_phash=?, face_box=?, histogram=?, status='done', error=NULL, attempts=attempts+1, updated_at=? WHERE id=?`,
             [
               token.phash,
               token.ahash,
@@ -207,16 +233,17 @@ export class PhotosService {
     const matches: PhotoMatch[] = []
     for (const r of rows) {
       if (allowed && !allowed.has(r.profile_id)) continue
+      if (filters.kinds?.length && !filters.kinds.includes(r.kind)) continue
       const t = this.rowToToken(r)
       if (!t) continue
       const s = scoreToken(query, t)
-      if (s.score < (filters.minScore ?? 40)) continue
+      if (s.score < (filters.minScore ?? IMAGE_MATCH_MIN)) continue
       const { label, image } = this.matchImage(r)
       matches.push({ tokenId: r.id, profileId: r.profile_id, kind: r.kind, score: s.score, phashSim: s.phashSim, histSim: s.histSim, faceSim: s.faceSim, faceDetected: t.faceDetected, label, image })
     }
     matches.sort((a, b) => b.score - a.score)
     // Faces need a stricter bar: vague similarity is not identification.
-    const cutoff = query.faceDetected ? Math.max(filters.minScore ?? 0, 60) : (filters.minScore ?? 40)
+    const cutoff = query.faceDetected ? Math.max(filters.minScore ?? 0, 60) : (filters.minScore ?? IMAGE_MATCH_MIN)
     return { query: query.phash, faceDetected: query.faceDetected, matches: matches.filter((m) => m.score >= cutoff).slice(0, 12) }
   }
 
@@ -337,9 +364,15 @@ export class PhotosService {
       .map((r) => ({ kind: r.kind, status: r.status, faceDetected: r.face_detected === 1, phash: r.phash }))
   }
 
-  saveGeom(profileId: string, geom: number[], kind: 'avatar' | 'gallery' | 'attachment' = 'avatar'): void {
+  /** Finds the token of one specific photo. Face data is never written to a different photo. */
+  private tokenFor(profileId: string, kind: 'avatar' | 'gallery' | 'attachment', imageId?: string | null): { id: string } | undefined {
+    if (kind !== 'avatar' && !imageId) throw new AppError('VALIDATION', 'Provide the image the face data belongs to.')
+    return this.db.get<{ id: string }>('SELECT id FROM photo_tokens WHERE profile_id=? AND kind=? AND image_id IS ? ORDER BY updated_at DESC LIMIT 1', [profileId, kind, kind === 'avatar' ? null : imageId!])
+  }
+
+  saveGeom(profileId: string, geom: number[], kind: 'avatar' | 'gallery' | 'attachment' = 'avatar', imageId?: string | null): void {
     if (!geom?.length) throw new AppError('VALIDATION', 'Provide face geometry.')
-    const r = this.db.get<{ id: string }>('SELECT id FROM photo_tokens WHERE profile_id=? AND status=? AND phash IS NOT NULL ORDER BY (kind=?) DESC, updated_at DESC LIMIT 1', [profileId, 'done', kind])
+    const r = this.tokenFor(profileId, kind, imageId)
     if (r?.id) {
       this.db.run('UPDATE photo_tokens SET face_geom=?, face_detected=1, updated_at=? WHERE id=?', [JSON.stringify(geom), new Date().toISOString(), r.id])
     }
@@ -347,10 +380,7 @@ export class PhotosService {
 
   saveDesc(profileId: string, desc: number[], kind: 'avatar' | 'gallery' | 'attachment' = 'avatar', imageId?: string | null): void {
     if (!desc?.length) throw new AppError('VALIDATION', 'Provide a face descriptor.')
-    const hasImageScope = kind !== 'avatar' && imageId
-    const r = hasImageScope
-      ? this.db.get<{ id: string }>('SELECT id FROM photo_tokens WHERE profile_id=? AND image_id=? AND status=? AND phash IS NOT NULL LIMIT 1', [profileId, imageId, 'done'])
-      : this.db.get<{ id: string }>('SELECT id FROM photo_tokens WHERE profile_id=? AND status=? AND phash IS NOT NULL ORDER BY (kind=?) DESC, updated_at DESC LIMIT 1', [profileId, 'done', kind])
+    const r = this.tokenFor(profileId, kind, imageId)
     if (r?.id) {
       this.db.run('UPDATE photo_tokens SET face_desc=?, face_detected=1, updated_at=? WHERE id=?', [JSON.stringify(desc), new Date().toISOString(), r.id])
     }
@@ -379,34 +409,7 @@ export class PhotosService {
     if (!src) throw new AppError('NOT_FOUND', 'Source profile not found.')
     const tgt = this.db.get<{ id: string }>('SELECT id FROM profiles WHERE id = ? AND deleted_at IS NULL', [newProfileId])
     if (!tgt) throw new AppError('NOT_FOUND', 'Target profile not found.')
-    const rows = this.db.all<TokenRow>('SELECT * FROM photo_tokens WHERE profile_id = ?', [sourceProfileId])
-    const now = new Date().toISOString()
-    for (const r of rows) {
-      this.db.run(
-        `INSERT INTO photo_tokens(id, profile_id, image_id, kind, phash, ahash, face_detected, face_phash, face_box, face_geom, face_desc, histogram, status, attempts, error, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [
-          crypto.randomUUID(),
-          newProfileId,
-          r.image_id,
-          r.kind,
-          r.phash,
-          r.ahash,
-          r.face_detected,
-          r.face_phash,
-          r.face_box,
-          r.face_geom,
-          (r as TokenRow).face_desc ?? null,
-          r.histogram,
-          r.status,
-          r.attempts,
-          r.error,
-          now,
-          now,
-        ],
-      )
-    }
-    return { rows: rows.length }
+    return { rows: copyPhotoTokens(this.db, sourceProfileId, newProfileId) }
   }
 
   async recheck(profileId: string): Promise<{ phash: string; faceDetected: boolean }> {

@@ -258,12 +258,12 @@ export function registerIpc(ctx: AppContext): void {
     if (typeof payload === 'string') return ctx.photos!.matchFace(payload)
     return ctx.photos!.matchFace(String(payload.cropDataUrl ?? ''), Array.isArray(payload.geom) ? payload.geom : null, Array.isArray(payload.desc) ? payload.desc : null, typeof payload.quality === 'number' ? payload.quality : 1)
   })
-  handle('photos:saveGeom', 'standard', (payload: { profileId: string; geom: number[]; kind?: 'avatar' | 'gallery' | 'attachment' }) => {
-    ctx.photos!.saveGeom(String(payload.profileId ?? ''), payload.geom, payload.kind ?? 'avatar')
+  handle('photos:saveGeom', 'standard', (payload: { profileId: string; geom: number[]; kind?: 'avatar' | 'gallery' | 'attachment'; imageId?: string }) => {
+    ctx.photos!.saveGeom(String(payload.profileId ?? ''), payload.geom, payload.kind ?? 'avatar', payload.imageId ? String(payload.imageId) : null)
     return null
   })
-  handle('photos:saveDesc', 'standard', (payload: { profileId: string; desc: number[]; kind?: 'avatar' | 'gallery' | 'attachment' }) => {
-    ctx.photos!.saveDesc(String(payload.profileId ?? ''), payload.desc, payload.kind ?? 'avatar')
+  handle('photos:saveDesc', 'standard', (payload: { profileId: string; desc: number[]; kind?: 'avatar' | 'gallery' | 'attachment'; imageId?: string }) => {
+    ctx.photos!.saveDesc(String(payload.profileId ?? ''), payload.desc, payload.kind ?? 'avatar', payload.imageId ? String(payload.imageId) : null)
     return null
   })
   handle('photos:inherit', 'standard', (payload: { profileId: string; sourceProfileId: string }) => {

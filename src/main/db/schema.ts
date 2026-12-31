@@ -597,6 +597,16 @@ export const MIGRATIONS: Migration[] = [
       db.exec(`ALTER TABLE photo_tokens ADD COLUMN face_desc TEXT`)
     },
   },
+  {
+    version: 11,
+    name: 'retokenize-normalized-images',
+    up: (db) => {
+      // Fingerprints now honour rotation and transparency. Recompute them in the
+      // background; saved face data stays. Manually bound face crops (gallery
+      // rows without an image) have no stored source image, so they are kept.
+      db.exec(`UPDATE photo_tokens SET status='queued' WHERE status='done' AND (image_id IS NOT NULL OR kind='avatar')`)
+    },
+  },
 ]
 
 export function migrate(db: Db): { version: number; applied: number[] } {

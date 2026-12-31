@@ -53,11 +53,6 @@ export function faceGeometry(lm: { x: number; y: number; z?: number }[]): number
   return feats.map((v) => Math.round(v * 10000) / 10000)
 }
 
-export async function captureGeometry(imageSrc: string): Promise<number[] | null> {
-  const faces = await detectPeople(imageSrc)
-  return faces.length > 0 ? faces[0].geom ?? null : null
-}
-
 interface Landmarker {
   detect: (img: HTMLImageElement) => { faceLandmarks: { x: number; y: number }[][] }
   close: () => void
@@ -254,7 +249,14 @@ export async function detectPeople(imageSrc: string): Promise<DetectedFace[]> {
   return out
 }
 
-export async function captureDescriptor(imageSrc: string): Promise<number[] | null> {
+/** Face data for the main subject (largest face) of a reference photo, from a single detection pass. */
+export async function captureFace(imageSrc: string): Promise<{ desc: number[] | null; geom: number[] | null } | null> {
   const faces = await detectPeople(imageSrc)
-  return faces.length > 0 ? faces[0].desc ?? null : null
+  if (!faces.length) return null
+  const main = faces.reduce((a, b) => (b.box.w * b.box.h > a.box.w * a.box.h ? b : a))
+  return { desc: main.desc, geom: main.geom }
+}
+
+export async function captureDescriptor(imageSrc: string): Promise<number[] | null> {
+  return (await captureFace(imageSrc))?.desc ?? null
 }

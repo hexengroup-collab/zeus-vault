@@ -57,15 +57,15 @@ export function SearchPage() {
       let n = 0
       for (const p of all.rows) {
         const detail = await call(zeus.profiles.get(p.id))
-        const sources: { url: string; kind: 'avatar' | 'gallery' | 'attachment' }[] = [
+        const sources: { url: string; kind: 'avatar' | 'gallery' | 'attachment'; imageId?: string }[] = [
           ...(detail.avatar ? [{ url: detail.avatar, kind: 'avatar' as const }] : []),
-          ...(detail.images ?? []).map((i) => ({ url: i.dataUrl, kind: 'gallery' as const })),
-          ...(detail.attachments ?? []).filter((a) => a.mime.startsWith('image/')).map((a) => ({ url: a.dataUrl, kind: 'attachment' as const })),
+          ...(detail.images ?? []).map((i) => ({ url: i.dataUrl, kind: 'gallery' as const, imageId: i.id })),
+          ...(detail.attachments ?? []).filter((a) => a.mime.startsWith('image/')).map((a) => ({ url: a.dataUrl, kind: 'attachment' as const, imageId: a.id })),
         ]
         for (const s of sources) {
           const desc = await captureDescriptor(s.url)
           if (desc) {
-            await call(zeus.photos.saveDesc({ profileId: p.id, desc, kind: s.kind }))
+            await call(zeus.photos.saveDesc({ profileId: p.id, desc, kind: s.kind, imageId: s.imageId }))
             n++
           }
           await new Promise((r) => setTimeout(r, 30))
@@ -117,11 +117,13 @@ export function SearchPage() {
     if (!file) return
     try {
       const url = await fileToDataUrl(file, 512, 0.85)
-      setPreview(URL.createObjectURL(file))
+      const original = URL.createObjectURL(file)
+      setPreview(original)
       setDataUrl(url)
       await runPhotoSearch(url)
       try {
-        const payload = await decodeQr(url)
+        // Read codes from the original: small ones do not survive the downscale.
+        const payload = await decodeQr(original)
         setQr(payload)
         setQrDocs(payload ? await call(zeus.photos.docSearch(payload.slice(0, 120))) : [])
       } catch {

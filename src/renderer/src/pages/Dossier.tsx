@@ -185,26 +185,27 @@ export function Dossier() {
       try {
         const dataUrl = String(reader.result)
         if (kind === 'attachment') {
-          await call(zeus.profiles.addAttachment({ id: d.id, name: file.name, mime: file.type || 'application/octet-stream', dataUrl, category: 'documents' }))
+          const imageId = await call(zeus.profiles.addAttachment({ id: d.id, name: file.name, mime: file.type || 'application/octet-stream', dataUrl, category: 'documents' }))
           toastOk('Attachment added', file.name)
           // Deep tokenize every uploaded image (face + object), not just avatars.
           try {
-            const { captureDescriptor } = await import('@/lib/facefinder')
-            const desc = await captureDescriptor(dataUrl)
-            if (desc) await call(zeus.photos.saveDesc({ profileId: d.id, desc, kind: 'attachment' }))
+            if (/^image\/(jpeg|png|webp)$/.test(file.type)) {
+              const { captureFace } = await import('@/lib/facefinder')
+              const face = await captureFace(dataUrl)
+              if (face?.desc) await call(zeus.photos.saveDesc({ profileId: d.id, desc: face.desc, kind: 'attachment', imageId }))
+            }
           } catch {
             /* descriptor capture optional */
           }
         } else {
-          await call(zeus.profiles.addGalleryImage({ id: d.id, name: file.name, dataUrl }))
+          const imageId = await call(zeus.profiles.addGalleryImage({ id: d.id, name: file.name, dataUrl }))
           toastOk('Image added', file.name)
           // Capture deep face descriptor from the new image (best-effort).
           try {
-            const { captureDescriptor, captureGeometry } = await import('@/lib/facefinder')
-            const desc = await captureDescriptor(dataUrl)
-            if (desc) await call(zeus.photos.saveDesc({ profileId: d.id, desc, kind: 'gallery' }))
-            const geom = await captureGeometry(dataUrl)
-            if (geom) await call(zeus.photos.saveGeom({ profileId: d.id, geom, kind: 'gallery' }))
+            const { captureFace } = await import('@/lib/facefinder')
+            const face = await captureFace(dataUrl)
+            if (face?.desc) await call(zeus.photos.saveDesc({ profileId: d.id, desc: face.desc, kind: 'gallery', imageId }))
+            if (face?.geom) await call(zeus.photos.saveGeom({ profileId: d.id, geom: face.geom, kind: 'gallery', imageId }))
           } catch {
             /* capture optional */
           }

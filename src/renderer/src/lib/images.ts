@@ -48,16 +48,24 @@ export async function decodeQr(imageSrc: string): Promise<string | null> {
     img.onerror = () => reject(new Error('Image failed to load'))
     img.src = imageSrc
   })
-  const canvas = document.createElement('canvas')
-  const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight))
-  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
-  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-  const data = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  const code = jsQR(data.data, data.width, data.height)
-  return code?.data ?? null
+  // Fast pass first, then finer detail for small codes on large scans.
+  const long = Math.max(img.naturalWidth, img.naturalHeight)
+  const sizes = [...new Set([1200, 2400].map((s) => Math.min(s, long)))]
+  for (const size of sizes) {
+    const canvas = document.createElement('canvas')
+    const scale = size / long
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    const code = jsQR(data.data, data.width, data.height)
+    if (code?.data) return code.data
+  }
+  return null
 }
 
 export function readFileAsDataUrl(file: File): Promise<string> {

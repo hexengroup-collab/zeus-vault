@@ -151,6 +151,8 @@ export class AppContext {
         if (db.value<number>('SELECT COUNT(*) FROM photo_tokens WHERE status = ? AND phash IS NOT NULL', ['done']) === 0) {
           this.photos!.enqueueAllProfiles()
         }
+        this.photos!.resume()
+        this.docs!.resume()
         if ((db.value<number>('SELECT COUNT(*) FROM text_embeddings') ?? 0) === 0) {
           this.nlp!.embedAll()
         }

@@ -3,6 +3,8 @@
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { createWorker, type Worker } from 'tesseract.js'
+import sharp from 'sharp'
+import { dataUrlToBuffer } from '../lib/vision'
 import { AppError } from '../lib/errors'
 import type { Db } from '../db/sqlite'
 import type { Actor } from './audit'
@@ -40,6 +42,24 @@ function ocrDir(): string {
   return candidates[0]
 }
 
+/**
+ * Prepares a scan for OCR: upright, dark-on-white, greyscale, contrast
+ * stretched, and enlarged when the text is likely too small for Tesseract.
+ */
+export async function prepareForOcr(dataUrl: string): Promise<Buffer> {
+  const { data, info } = await sharp(dataUrlToBuffer(dataUrl))
+    .rotate()
+    .flatten({ background: '#ffffff' })
+    .toColourspace('b-w')
+    .normalise()
+    .png()
+    .toBuffer({ resolveWithObject: true })
+  const long = Math.max(info.width, info.height)
+  const target = long < 1000 ? Math.min(long * 3, 2000) : Math.min(long, 4000)
+  if (target === long) return data
+  return sharp(data).resize({ width: Math.max(1, Math.round((info.width * target) / long)), kernel: 'lanczos3' }).png().toBuffer()
+}
+
 interface Row {
   attachment_id: string
   profile_id: string
@@ -54,9 +74,22 @@ export class DocsService {
 
   private async getWorker(): Promise<Worker> {
     if (!this.worker) {
-      this.worker = await createWorker('eng', 1, { langPath: ocrDir(), gzip: false, logger: () => {} })
+      this.worker = await createWorker('eng', 1, { langPath: ocrDir(), gzip: false, cacheMethod: 'none', logger: () => {} })
     }
     return this.worker
+  }
+
+  private async releaseWorker(): Promise<void> {
+    const worker = this.worker
+    this.worker = null
+    await worker?.terminate().catch(() => undefined)
+  }
+
+  /** Resumes work interrupted by a shutdown and drains anything still queued. */
+  resume(): void {
+    if (this.running) return
+    this.db.run(`UPDATE document_text SET status='queued' WHERE status='processing'`)
+    void this.drain()
   }
 
   enqueue(attachmentId: string, profileId: string): void {
@@ -106,7 +139,7 @@ export class DocsService {
           const att = this.db.get<{ blob: string }>(`SELECT blob FROM attachments WHERE id=?`, [row.attachment_id])
           if (!att) throw new Error('Attachment no longer exists')
           const worker = await this.getWorker()
-          const { data } = await worker.recognize(att.blob)
+          const { data } = await worker.recognize(await prepareForOcr(att.blob))
           this.db.run(`UPDATE document_text SET status='done', text=?, error=NULL, updated_at=? WHERE attachment_id=?`, [
             (data.text ?? '').slice(0, 20000),
             new Date().toISOString(),
@@ -123,22 +156,36 @@ export class DocsService {
         row = this.db.get<Row>(`SELECT attachment_id, profile_id, status FROM document_text WHERE status='queued' ORDER BY updated_at ASC LIMIT 1`)
       }
     } finally {
+      // The OCR engine holds a lot of memory; do not keep it while idle.
+      await this.releaseWorker()
       this.running = false
     }
+    // Pick up anything queued while the engine was shutting down.
+    if (this.db.get(`SELECT 1 FROM document_text WHERE status='queued' LIMIT 1`)) void this.drain()
   }
 
   search(text: string): { attachmentId: string; profileId: string; name: string; snippet: string }[] {
     const q = text.trim()
     if (!q) throw new AppError('VALIDATION', 'Provide search text.')
+    // Every word must appear, in any order: OCR text breaks phrases across lines.
+    const terms = [...new Set(q.toLowerCase().split(/\s+/))].slice(0, 12)
+    const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
+    const phrase = flat(q).toLowerCase()
     const rows = this.db.all<{ attachment_id: string; profile_id: string; name: string; text: string }>(
       `SELECT dt.attachment_id, dt.profile_id, a.name, dt.text FROM document_text dt JOIN attachments a ON a.id = dt.attachment_id
-       WHERE dt.status='done' AND dt.text LIKE ? ESCAPE '|' ORDER BY dt.updated_at DESC LIMIT 50`,
-      [`%${q.replace(/[%_\\|]/g, (c) => `|${c}`)}%`],
+       WHERE dt.status='done' AND ${terms.map(() => `dt.text LIKE ? ESCAPE '|'`).join(' AND ')} ORDER BY dt.updated_at DESC LIMIT 50`,
+      terms.map((t) => `%${t.replace(/[%_|]/g, (c) => `|${c}`)}%`),
     )
-    return rows.map((r) => {
-      const idx = r.text.toLowerCase().indexOf(q.toLowerCase())
-      const snippet = r.text.slice(Math.max(0, idx - 40), idx + q.length + 80).replace(/\s+/g, ' ').trim()
-      return { attachmentId: r.attachment_id, profileId: r.profile_id, name: r.name, snippet }
-    })
+    return rows
+      .map((r) => {
+        const text = flat(r.text)
+        const lower = text.toLowerCase()
+        const exact = lower.indexOf(phrase)
+        const idx = Math.max(0, exact >= 0 ? exact : lower.indexOf(terms[0]))
+        const snippet = text.slice(Math.max(0, idx - 40), idx + phrase.length + 80).trim()
+        return { exact: exact >= 0, hit: { attachmentId: r.attachment_id, profileId: r.profile_id, name: r.name, snippet } }
+      })
+      .sort((a, b) => Number(b.exact) - Number(a.exact))
+      .map((r) => r.hit)
   }
 }

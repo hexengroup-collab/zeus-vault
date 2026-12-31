@@ -42,6 +42,10 @@ export function descriptorDistance(a: number[] | null, b: number[] | null): numb
   return Math.sqrt(s)
 }
 
+// Whole-image similarity: unrelated pictures score up to ~65, while resized,
+// recompressed or lightly cropped copies of a picture stay above ~75.
+export const IMAGE_MATCH_MIN = 65
+
 export const DESCRIPTOR_TOLERANCE = 0.5
 // The winner must also beat the runner-up by this margin to be an identity.
 export const DESCRIPTOR_MARGIN = 0.2
@@ -158,13 +162,19 @@ function findFaceLikeRegion(rgb: Uint8Array, w: number, h: number): { x: number;
 
 export async function tokenizeImage(dataUrl: string): Promise<PhotoToken> {
   const buf = dataUrlToBuffer(dataUrl)
-  const { data: gray32, info: meta32 } = await sharp(buf)
+  // Normalize first: honour EXIF rotation and flatten transparency, so the
+  // raw buffers below always have the channel count the hashes expect.
+  const base = sharp(buf).rotate().flatten({ background: '#ffffff' })
+  const { data: gray32, info: meta32 } = await base
+    .clone()
     .resize(32, 32, { fit: 'fill' })
-    .greyscale()
+    .toColourspace('b-w')
     .raw()
     .toBuffer({ resolveWithObject: true })
-  const { data: rgb128, info: meta128 } = await sharp(buf)
+  const { data: rgb128, info: meta128 } = await base
+    .clone()
     .resize(128, 128, { fit: 'fill' })
+    .toColourspace('srgb')
     .raw()
     .toBuffer({ resolveWithObject: true })
 
@@ -196,7 +206,9 @@ export function hammingSim(a: string, b: string): number {
     const d = parseInt(a[i], 16) ^ parseInt(b[i], 16)
     for (let j = 0; j < 4; j++) if (d & (1 << j)) dist++
   }
-  return 1 - dist / (a.length * 4)
+  // bitsToHex packs two hash bits into each hex digit, so that is the divisor:
+  // dividing by four would put unrelated images at ~75% instead of ~50%.
+  return 1 - dist / (a.length * 2)
 }
 
 export function histSim(a: number[], b: number[]): number {

@@ -137,11 +137,12 @@ describe('e2e: photo token pipeline', () => {
   }, 30_000)
 
   it('combines token matching with structured filters', async () => {
-    const noFilter = await ctx.photos.search(blueB)
-    const filtered = await ctx.photos.search(blueB, { categoryId: catId })
+    // minScore 1: this test is about the filters, not about similarity.
+    const noFilter = await ctx.photos.search(blueB, { minScore: 1 })
+    const filtered = await ctx.photos.search(blueB, { categoryId: catId, minScore: 1 })
     expect(noFilter.matches.some((m) => m.profileId === idA)).toBe(true)
     expect(filtered.matches.every((m) => m.profileId === idA)).toBe(true)
-    const textFiltered = await ctx.photos.search(blueB, { text: 'Grace' })
+    const textFiltered = await ctx.photos.search(blueB, { text: 'Grace', minScore: 1 })
     expect(textFiltered.matches.some((m) => m.profileId === idB)).toBe(true)
     expect(textFiltered.matches.some((m) => m.profileId === idA)).toBe(false)
   }, 30_000)
